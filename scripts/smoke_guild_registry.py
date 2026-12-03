@@ -23,6 +23,17 @@ def open_chat(url, credential):
             frame['closed'] = chat.receive().get('close')
     return frame
 
+def enrolled_users(token):
+    """Returns every user the Registry projection lists for the seed package, following nextCursor: a lab
+    that has run the smoke tests before holds more players than one page."""
+    users, cursor = set(), None
+    while True:
+        page = request(REGISTRY, 'GET', f'/v1/packages/{PACKAGE}/users' + (f'?cursor={cursor}' if cursor else ''), token=token)
+        users |= {e['userId'] for e in page['items']}
+        cursor = page.get('nextCursor')
+        if not cursor:
+            return users
+
 def main():
     password = environment()['SEED_PASSWORD']
     sessions = {name: request(USERS, 'POST', '/v1/auth/login', {'email': name + '@demo.invalid', 'password': password}) for name in ('alice', 'bob')}
@@ -61,8 +72,7 @@ def main():
 
     # Registry: public reads, the enrollment projection fed by User Management events, and admin/moderator rules.
     assert request(REGISTRY, 'GET', '/v1/combat-rules/1')['stake'] == 10
-    enrolled = {e['userId'] for e in request(REGISTRY, 'GET', f'/v1/packages/{PACKAGE}/users', token=a)['items']}
-    assert {alice, bob} <= enrolled, 'User Management enrollments are not projected yet'
+    assert {alice, bob} <= enrolled_users(a), 'User Management enrollments are not projected yet'
     request(REGISTRY, 'POST', '/v1/packages', {'name': 'Smoke', 'appVersion': '1', 'description': ''}, b, key(), 403)
     package = request(REGISTRY, 'POST', '/v1/packages', {'name': 'Smoke', 'appVersion': '1', 'description': ''}, a, key(), 201)
     request(REGISTRY, 'PATCH', f"/v1/packages/{package['id']}", {'expectedVersion': 1, 'status': 'active'}, a, key(), 422)
