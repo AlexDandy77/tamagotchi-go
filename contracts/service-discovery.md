@@ -27,7 +27,7 @@ Gateway and Service Discovery may probe an instance's `/status` directly over mT
 
 ## Load balancing
 
-Gateway picks instances of a service in round-robin order for every REST request and returns `X-Served-By: {service}/{instanceId}` so the distribution is visible. It never retries a mutation. A `GET` or `HEAD` that fails before any response byte may move to the next instance within the same task deadline.
+Gateway picks instances of a service that is not brokered in round-robin order for every REST request and returns `X-Served-By: {service}/{instanceId}` so the distribution is visible. It never retries a mutation. A `GET` or `HEAD` that fails before any response byte may move to the next instance within the same task deadline. The Message Broker balances brokered owners by load instead, and services call through `Router.Call`.
 
 Socket negotiation picks the next usable instance's registered `socketUrl` of Guild or Monster Raid in the same way. Static `GUILD_WS_URL` or `RAID_WS_URL` fallback is allowed only outside `DISCOVERY_MANAGED_SERVICES`; a managed empty pool cannot hand out a static socket URL. A socket stays on the instance that accepted it. [Socket tickets](socket-tickets.md) are single-use across replicas because each owner records them in its own database.
 
@@ -36,7 +36,7 @@ Socket negotiation picks the next usable instance's registered `socketUrl` of Gu
 Gateway and the Message Broker count failures per instance (services, per destination, as below): transport errors, timeouts and `5xx` answers. `4xx` answers are business outcomes and never count. A `503` with code `DEPENDENCY_UNAVAILABLE` or `TASK_LIMIT_REACHED` from the owner does not count against the instance either: the instance is healthy and reports an overload or a failed dependency of its own. Three failures within `3.5 × TASK_TIMEOUT_SECONDS` (17.5 seconds by default) trip the breaker, which logs `circuit opened` with the destination, the failure count and the window.
 
 - **Gateway** keys breakers by instance. A trip removes the instance from its pool at once and reports it with `POST /v1/services/{service}/instances/{instanceId}/eject`. Service Discovery quarantines the instance: it stays out of every pool until it passes three consecutive status probes, and never earlier than one window after the ejection. Heartbeats alone never return it.
-- **Services** call every dependency through Gateway, so they key breakers by destination name. While open, a call fails at once with the owner's existing dependency-unavailable error (`503 DEPENDENCY_UNAVAILABLE` on REST). After 5 seconds one trial call is let through; success closes the breaker and logs `circuit closed`.
+- **Services** call every dependency through the broker's `Router.Call` (the legacy Gateway path only for owners that are not brokered), so they key breakers by destination name. While open, a call fails at once with the owner's existing dependency-unavailable error (`503 DEPENDENCY_UNAVAILABLE` on REST). After 5 seconds one trial call is let through; success closes the breaker and logs `circuit closed`.
 
 ## Status endpoint
 
@@ -98,9 +98,9 @@ The common deployment runs two or three instances of a service once it is instan
 | `LOAD_CRITICAL_PERCENT` | `80` | Load alert threshold |
 | `UNHEALTHY_AFTER_FAILURES` | `3` | Failed or recovered polls needed to change health |
 | `ALERT_COOLDOWN_SECONDS` | `60` | Minimum gap between repeats of one alert |
-| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | empty | Telegram delivery; alerts are logged only when either is empty. Keep them in the ignored `.env`. |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | empty | Telegram delivery; set both or leave both empty (then alerts are logged only); setting just one stops startup. Keep them in the ignored `.env`. |
 
-## What each owner must change
+## What each owner must change (Lab 3, done)
 
 1. Serve `GET /status` as above.
 2. Register, renew and deregister with `SERVICE_DISCOVERY_URL`, using `INSTANCE_ID` or the hostname, and `PUBLIC_SOCKET_URL` when the service has sockets.

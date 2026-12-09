@@ -37,7 +37,7 @@ Joining a raid changes two databases: Monster Raid records the participant, and 
 - **Nobody decides alone.** A prepared transaction keeps its row locks and stays invisible until the coordinator's decision arrives, even across a restart: it is in the WAL, so a promoted replica holds it too. That waiting is the price of two-phase commit, and the reason the battle, which would wait for minutes, uses the saga instead.
 - **Recovery:** Monster Raid's leader resolves every unfinished transaction every 2 seconds:
   - a decided `commit` is committed on both sides, retried until each answers;
-  - a decided `abort`, or a `preparing` older than 10 seconds whose coordinator crashed, is rolled back on both sides.
+  - a decided `abort`, or a `preparing` older than 15 seconds (the join's 10-second budget plus 5 seconds) whose coordinator crashed, is rolled back on both sides.
   - `abort` answers `204` even when nothing was prepared, so an unanswered prepare is always safe to abort.
 - **Idempotency:**
   - `commit` repeated after success answers `204` again;
@@ -52,7 +52,7 @@ Monster Raid logs `join transaction prepared`, `join transaction committed` or `
 
 1. **Commit:** join a raid in Postman. Both containers' logs show the prepare and the commit, and `SELECT * FROM pg_prepared_xacts` on either database is empty again.
 2. **Abort on a no vote:** join with a pet that is already reserved. Tamagotchi votes no, the participant is never visible, and the raid's participant count doesn't change.
-3. **Blocking and recovery:** with `JOIN_PREPARED_PAUSE_SECONDS` set on Monster Raid, a join stops after both votes. Stop that replica: `pg_prepared_xacts` on both databases shows the prepared transactions, and the raid's row stays locked. Within about 10 seconds another replica's leader aborts them (`join transaction recovered`), and the raid is free again.
+3. **Blocking and recovery:** with `JOIN_PREPARED_PAUSE_SECONDS` set on Monster Raid, a join stops after both votes. Stop that replica: `pg_prepared_xacts` on both databases shows the prepared transactions, and the raid's row stays locked. Within about 15 to 17 seconds (the undecided join is aborted after 15 seconds) another replica's leader aborts them (`join transaction recovered`), and the raid is free again.
 
 **By script:** `python3 scripts/demo_lab5.py grade8` runs all three with two new players in a new guild. It checks each side's log lines and `pg_prepared_xacts` after every step. For the third, it recreates the Monster Raid replicas with a 30-second pause, sends the same join again under a new key (`409 JOIN_IN_PROGRESS`, the first one still prepared), stops the replica that logged `join transaction prepared`, waits for `join transaction recovered`, recreates the replicas without the pause, and then joins the same player again.
 
@@ -134,7 +134,7 @@ The broker writes one **info-level** line per transition, and every participant 
 ```text
 message-broker   {"level":"info","msg":"saga started","sagaId":"…","type":"battle","initiator":"battle"}
 message-broker   {"level":"info","msg":"saga step done","sagaId":"…","step":"reserve-stakes","status":200,"instanceId":"user-management-2"}
-tamagotchi-1     {"level":"info","msg":"pet reservation stored","sagaId":"…","activityId":"…"}
+tamagotchi-1     {"level":"info","msg":"pet reservation request","sagaId":"…","activityId":"…"}
 message-broker   {"level":"warning","msg":"saga step failed","sagaId":"…","step":"reserve-pets","status":409}
 message-broker   {"level":"info","msg":"saga compensation done","sagaId":"…","step":"reserve-stakes"}
 message-broker   {"level":"info","msg":"saga resumed after restart","sagaId":"…","step":"settle-pets"}

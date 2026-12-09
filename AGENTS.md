@@ -48,7 +48,7 @@
 
 - Preserve service ownership and the architecture in the README. Do not introduce shared database writes, client-controlled outcomes or undocumented service dependencies.
 - Keep `contracts/openapi.yaml`, `contracts/events.schema.json`, `contracts/realtime.schema.json`, `contracts/field-dictionary.md`, `contracts/game-rules.md`, README catalogs and examples consistent. Update affected service documentation when an interface changes.
-- Validate inputs and permissions, preserve idempotency and version checks, and follow the documented HTTP deadlines, error responses, Kafka outbox/inbox and retry rules.
+- Validate inputs and permissions, preserve idempotency and version checks, and follow the documented HTTP deadlines, error responses, outbox/inbox and retry rules.
 - For code changes, follow README layers, repository interfaces, explicit transactions, injected clocks, validated environment configuration and structured request-ID logs. Avoid unbounded queries, hardcoded rules, swallowed errors and duplicated middleware.
 - Breaking HTTP changes require a new API version; incompatible events require a new suffix. Keep the contract's `info.version` separate from repository release tags.
 

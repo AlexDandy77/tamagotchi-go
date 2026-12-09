@@ -9,7 +9,7 @@ Status: **in use** (Lab 5).
 | Component | What it is |
 | --- | --- |
 | `warehouse` | Stock `postgres:17.9`, database `warehouse`, volume `warehouse-data`. Bound to `localhost:5434` for analysis, like Grafana. Not replicated: everything in it can be rebuilt from the sources |
-| `etl` | A CPR job (`deployment/etl/`), run by Compose on the stock `python:3.13-slim` image, every 300 seconds (`--every 300` in the Compose command; there is no interval variable). `python3 scripts/lab.py etl` runs one pass on demand; `lab.py etl --full` rebuilds the warehouse from scratch |
+| `etl` | A CPR job (`deployment/etl/`), run by Compose on the stock `python:3.13-slim` image, every 300 seconds (`--every 300` in the Compose command; there is no interval variable). Optional overrides: `ETL_SOURCE_HOST` and `ETL_SOURCE_PORT` (the replica endpoint, default `postgres-replicas:5433`), `ETL_MONGO_HOSTS` (the MongoDB members) and `WAREHOUSE_HOST` (default `warehouse`). `python3 scripts/lab.py etl` runs one pass on demand; `lab.py etl --full` rebuilds the warehouse from scratch |
 | Grafana | A provisioned PostgreSQL data source for the warehouse, which logs in as the `grafana_reader` role (it may only `SELECT`), and a "Game analytics" dashboard |
 
 The ETL lives in the CPR for the same reason Kafka did: it belongs to no single service. It is the only component that reads every owner's data, and it reads only what owners publish for it.

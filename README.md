@@ -4,7 +4,7 @@ Team 8's project for Distributed Applications Programming (PAD), Autumn 2026.
 
 Tamagotchi Go is a shared backend for virtual-pet apps. Players raise a pet, meet nearby players, fight turn-based battles, join guilds and take down raid monsters together. Pets from different apps live in the same multiplayer world.
 
-**Contents:** [Team](#team) · [Architecture](#architecture) · [Services](ARCHITECTURE.md#services) · [Technologies](ARCHITECTURE.md#future-technologies-and-communication-patterns) · [Communication contract](#communication-contract) · [Endpoint catalog](#endpoint-catalog) · [Contribution workflow](#contribution-workflow)
+**Contents:** [Team](#team) · [Architecture](#architecture) · [Services](ARCHITECTURE.md#responsibilities) · [Communication contract](#communication-contract) · [Endpoint catalog](#endpoint-catalog) · [Contribution workflow](#contribution-workflow)
 
 ## Team
 
@@ -25,25 +25,25 @@ Each service lives in its own private repository, linked under [`services/`](ser
 
 ## Architecture
 
-[ARCHITECTURE.md](ARCHITECTURE.md) describes containers, storage, service ownership, Gateway communication and [scaling with Service Discovery](ARCHITECTURE.md#scaling-with-service-discovery). This is one project and one Compose deployment; new services extend the existing setup.
+[ARCHITECTURE.md](ARCHITECTURE.md) describes containers, storage, service ownership, Gateway communication and scaling with Service Discovery (the Replicas section of [service-discovery.md](contracts/service-discovery.md)). This is one project and one Compose deployment; new services extend the existing setup.
 
 ## Run locally
 
 Requires Docker Compose v2 and Python 3. Published images run without access to private submodules.
 
-| Service | Docker Hub image | REST access |
-| --- | --- | --- |
-| Gateway | `alexdandy77/pad-team-8-gateway:latest` | `http://localhost:8080` |
-| Service Discovery | `alexdandy77/pad-team-8-service-discovery:latest` | None; instances and Gateway call it over mTLS inside Compose |
-| Message Broker | `arturtugui/pad-team-8-message-broker:latest` | Gateway `/services/message-broker` for the admin routes (demo admins only); services call it over gRPC at `message-broker:50051` |
-| User Management | `alexdandy77/pad-team-8-user-management:latest` | Gateway `/services/user-management`; three replicas |
-| Battle | `alexdandy77/pad-team-8-battle:latest` | Gateway `/services/battle`; three replicas |
-| Map | `ralex225/pad-team-8-map:latest` | Gateway `/services/map`; three replicas |
-| Monster Raid | `ralex225/pad-team-8-monster-raid:latest` | Gateway `/services/monster-raid`; three replicas with negotiated live sockets on 8084, 8085 and 8086 |
-| Guild | `xnikug/pad-team-8-guild:latest` | Gateway `/services/guild`; three replicas with negotiated chat sockets on 8087, 8088 and 8089 |
-| Package Registry | `xnikug/pad-team-8-package-registry:latest` | Gateway `/services/package-registry`; three replicas |
-| Tamagotchi | `arturtugui/pad-team-8-tamagotchi:latest` | Gateway `/services/tamagotchi`; three replicas |
-| Notification | `arturtugui/pad-team-8-notification:latest` | Gateway `/services/notification`; three replicas |
+| Service | Docker Hub image | Released | REST access |
+| --- | --- | --- | --- |
+| Gateway | `alexdandy77/pad-team-8-gateway:latest` | `5.0.2` | `http://localhost:8080` |
+| Service Discovery | `alexdandy77/pad-team-8-service-discovery:latest` | `4.0.1` | None; instances and Gateway call it over mTLS inside Compose |
+| Message Broker | `arturtugui/pad-team-8-message-broker:latest` | `5.0.2` | Gateway `/services/message-broker` for the admin routes (demo admins only); services call it over gRPC at `message-broker:50051` |
+| User Management | `alexdandy77/pad-team-8-user-management:latest` | `5.0.2` | Gateway `/services/user-management`; three replicas |
+| Battle | `alexdandy77/pad-team-8-battle:latest` | `5.0.2` | Gateway `/services/battle`; three replicas |
+| Map | `ralex225/pad-team-8-map:latest` | `5.0.2` | Gateway `/services/map`; three replicas |
+| Monster Raid | `ralex225/pad-team-8-monster-raid:latest` | `5.0.5` | Gateway `/services/monster-raid`; three replicas with negotiated live sockets on 8084, 8085 and 8086 |
+| Guild | `xnikug/pad-team-8-guild:latest` | `5.0.1` | Gateway `/services/guild`; three replicas with negotiated chat sockets on 8087, 8088 and 8089 |
+| Package Registry | `xnikug/pad-team-8-package-registry:latest` | `5.0.1` | Gateway `/services/package-registry`; three replicas |
+| Tamagotchi | `arturtugui/pad-team-8-tamagotchi:latest` | `5.0.3` | Gateway `/services/tamagotchi`; three replicas |
+| Notification | `arturtugui/pad-team-8-notification:latest` | `5.0.2` | Gateway `/services/notification`; three replicas |
 
 The published deployment passes the shared live workflow through Gateway, including registration, package enrollment, starter provisioning, care rewards, notifications, guild membership, raids and a complete Battle settlement. All services use the single destination URL settings below. Notification logs its pushes by default; with `FCM_MODE=live` in `.env` and the Firebase service-account key in `.secrets/fcm/` it sends them through Firebase Cloud Messaging, and `scripts/demo_firebase.py` walks through every notification type arriving in two players' browser windows (setup at the top of that script). Pushes follow packages: a push about a pet goes to the devices registered for that pet's package, and a message to the user (friend request, guild invitation, battle request, encounter, raid start) goes to all of the user's devices. `scripts/demo_firebase.py --two-packages` puts the two players in two new packages, so each window shows its own package; `scripts/demo_packages.py` shows the same with the default `FCM_MODE=mock`, from Notification's push log, without Firebase.
 
@@ -75,9 +75,9 @@ Battle needs a second active package and at least 10 available global coins for 
 
 Gateway has independent client/service task budgets. [Socket tickets](contracts/socket-tickets.md) are enabled. Guild's chat socket and Monster Raid's live raid socket require them.
 
-The Tamagotchi Postman collection covers player routes only. Internal routes require service mTLS and are not included in that collection; the optional [Postman mTLS port override](compose.postman.internal.yaml) can still be used for separate manual checks. These ports all reach Gateway and select different caller certificates.
+The Tamagotchi Postman collection covers player routes only. Internal routes require service mTLS and are not included in that collection; the optional [Postman mTLS port override](compose.postman.internal.yaml) can still be used for separate manual checks. These ports all reach Gateway and select different caller certificates. The override works only when `BROKER_SERVICES` names services; in the all-broker mode Gateway drops internal routes and rejects service callers.
 
-Lab 3 runs Service Discovery and three replicas of every business service: User Management, Battle, Guild, Package Registry, Map, Monster Raid, Tamagotchi and Notification. The broker selects migrated service replicas by load, applies circuit breakers and returns `X-Served-By`; Gateway retains round-robin routing for unmigrated destinations. `DISCOVERY_MANAGED_SERVICES` lists all eight owners: an empty healthy pool returns `503`, without static DNS fallback.
+Lab 3 runs Service Discovery and three replicas of every business service: User Management, Battle, Guild, Package Registry, Map, Monster Raid, Tamagotchi and Notification. The broker balances brokered owners by load, applies circuit breakers and returns `X-Served-By`; services call through `Router.Call`, and Gateway round-robin applies only to owners that are not brokered. `DISCOVERY_MANAGED_SERVICES` lists all eight owners: an empty healthy pool returns `503`, without static DNS fallback.
 
 Discovery polls `/status` and reports critical load, unhealthy/ejected instances, expired leases and recovery. Configure `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` only in local `.env` for real developer messages; otherwise alerts are log-only. The alert settings are in the [Service Discovery contract](contracts/service-discovery.md). A replaced certificate bundle reaches the containers at the next `up`, which recreates them; database volumes remain intact.
 
@@ -85,7 +85,7 @@ Discovery polls `/status` and reports critical load, unhealthy/ejected instances
 
 The manual **Published runtime validation** workflow starts only public images, checks authentication, shared replica state, business workflows, discovery and load recovery. Its optional disruptive mode also removes replicas and restarts Discovery. Run it after the matching service releases publish; it does not need private-source access.
 
-`check_lab2.py` checks Compose routing, task-limit settings and image policy without private source access. Passing it does not prove service implementations work: run the smoke checks against compatible releases. See [remaining owner work](ARCHITECTURE.md#integration-checks). `REGISTRY_ADMIN_USER_IDS` is the single global admin list: User Management turns those accounts into the `admin` role (in `/v1/users/me` and the `roles` claim of their access tokens), and Package Registry and the Message Broker accept it. Local setup fills an empty list with seeded Alice's ID and preserves explicit settings. Each destination has one base URL: `REGISTRY_URL`, `TAMAGOTCHI_URL`, `USER_MANAGEMENT_URL`, `GUILD_URL` or `MONSTER_RAID_URL`. Services append public or internal endpoint paths; authentication keys come from the User Management base plus `/.well-known/jwks.json`. Owners must update their configuration readers to these names; Compose no longer supplies the old aliases. There is no bearer-forwarding or direct REST fallback.
+`check_lab2.py` checks Compose routing, task-limit settings and image policy without private source access. Passing it does not prove service implementations work: run the smoke checks against compatible releases. `REGISTRY_ADMIN_USER_IDS` is the single global admin list: User Management turns those accounts into the `admin` role (in `/v1/users/me` and the `roles` claim of their access tokens), and Package Registry and the Message Broker accept it. Local setup fills an empty list with seeded Alice's ID and preserves explicit settings. Each destination has one base URL: `REGISTRY_URL`, `TAMAGOTCHI_URL`, `USER_MANAGEMENT_URL`, `GUILD_URL` or `MONSTER_RAID_URL`. Services append public or internal endpoint paths; authentication keys come from the User Management base plus `/.well-known/jwks.json`. Owners must update their configuration readers to these names; Compose no longer supplies the old aliases. There is no bearer-forwarding or direct REST fallback.
 
 ### Frontend quick start
 
@@ -124,7 +124,7 @@ The default deployment runs 44 containers and needs a large VM. For a small lapt
 | Default (`up`) | 44: 11 data stores, Gateway, Service Discovery, Message Broker, 24 service replicas (8 services x 3), 4 monitoring, warehouse and ETL |
 | Light (`up --light`) | 22: 11 data stores, Gateway, Service Discovery, Message Broker, 8 services |
 
-Bring a stack back with `COMPOSE_PROFILES=monitoring,analytics python3 scripts/lab.py up --light`. Pass `--light` to `down` and `status` too. `check_lab2.py` to `check_lab5.py` and the graded deployment are for the default. These need the full deployment and do not apply to the light profile: `check_lab3.py`, `smoke_discovery.py`, `smoke_replica_state.py`, `smoke_live.py --leader-failover`, and `demo_lab5.py` grades 4 and 8. Going back with a plain `up` starts the replicas again.
+Bring a stack back with `COMPOSE_PROFILES=monitoring,analytics python3 scripts/lab.py up --light`. Pass `--light` to `down` and `status` too. `check_lab2.py` to `check_lab5.py` and the graded deployment are for the default. These need the full deployment and do not apply to the light profile: `check_lab3.py`, `smoke_discovery.py`, `smoke_replica_state.py`, `smoke_live.py --leader-failover`, `demo_lab4.py` grades 4, 5 and 10, and `demo_lab5.py` grades 4, 8 and 9 (and `all`). Going back with a plain `up` starts the replicas again.
 
 ### Reset
 
@@ -140,7 +140,7 @@ Gateway authenticates players and sends migrated destinations to the Message Bro
 - `BROKER_SERVICES` selects Gateway destinations; `BROKER_DESTINATIONS` selects outgoing service calls. Both default to empty, which means every owner. Every producer and consumer uses the broker's event bus, so the deployment no longer runs Kafka; `check_lab4.py` fails if a Kafka service or a `KAFKA_*` setting returns.
 - Empty lists select the final all-broker mode, the default now that every owner has migrated: Gateway rejects service callers and removes internal routes. `python3 scripts/lab.py setup` upgrades `.env` files that still hold the previous full lists; custom lists are kept.
 - Grafana: `http://localhost:3000`; Prometheus: `http://localhost:9090`. Alloy ships container logs to Loki. The broker's admin collection lists topics, queues, dead letters and downloads logs through Gateway.
-- After startup: `python3 scripts/check_lab4.py`, then `python3 scripts/demo_lab4.py`. These complement service Postman collections; they do not certify unmigrated owners.
+- After startup: `python3 scripts/check_lab4.py`, then `python3 scripts/demo_lab4.py all` (or one `gradeN`, for example `grade8`). These complement service Postman collections; they do not certify unmigrated owners.
 
 ## Replication, cache, sagas and analytics (Lab 5)
 
@@ -155,7 +155,8 @@ User Management and Battle expose read-only warehouse views, use the shared cach
 | Transactions | Joining a raid is a two-phase commit coordinated by Monster Raid over its own and Tamagotchi's databases (PostgreSQL prepared transactions). The battle is one long-running saga coordinated by the Message Broker, with compensation before the result and forward-only settlement after it. `GET /services/message-broker/v1/sagas` lists sagas | [transactions](contracts/transactions.md) |
 | Analytics | A `warehouse` PostgreSQL database with a star schema, filled every 5 minutes by the CPR ETL job from each owner's `etl` views on the replicas. Grafana has a "Game analytics" dashboard | [data warehouse](contracts/data-warehouse.md) |
 
-- `python3 scripts/lab.py setup` also generates `CACHE_PASSWORD` and `ETL_DB_PASSWORD`. `up` bootstraps the database cluster and the replica set. On the first start it copies the old single-server `postgres-data` volume into the cluster once and leaves the old volume untouched.
+- `python3 scripts/lab.py setup` also generates `POSTGRES_REPLICATION_PASSWORD`, `CACHE_PASSWORD`, `ETL_DB_PASSWORD`, `WAREHOUSE_PASSWORD` and `WAREHOUSE_READER_PASSWORD`. `up` bootstraps the database cluster and the replica set. On the first start it copies the old single-server `postgres-data` volume into the cluster once and leaves the old volume untouched.
+- Map receives the `CACHE_*` settings from Compose but caches nothing and ignores them.
 - `python3 scripts/lab.py db-status` shows the database members, their roles and replication lag. `python3 scripts/lab.py etl` runs one ETL pass now.
 - Local tools bind to localhost only: the HAProxy statistics page at `http://localhost:7000` and the warehouse at `localhost:5434`.
 - After startup: `python3 scripts/check_lab5.py` checks the configuration. Each grade is shown live as below; a script is used only where one request at a time can't show it.
@@ -167,7 +168,7 @@ User Management and Battle expose read-only warehouse views, use the shared cach
 | 5 | Stop the primary in Docker Desktop → a replica logs `promoted self to leader`, the HAProxy page at `localhost:7000` moves, Postman requests keep working | `demo_lab5.py grade5` measures the failover |
 | 6 | The same Postman GET twice: `X-Cache: MISS`, then `HIT`, with the service log showing `cache miss, read from database`, then `cache hit` | — |
 | 7 | `X-Cache-Node` names the shard; stop that node and the key moves to the next node while other keys still `HIT` | `demo_lab5.py grade7` shows only the stopped node's keys move |
-| 8 | Join a raid: the Monster Raid and Tamagotchi logs show both prepares, then the commit (`join transaction committed`); joining with a reserved pet shows the abort. With `JOIN_PREPARED_PAUSE_SECONDS` set, stopping the Monster Raid replica mid-join leaves both transactions in `pg_prepared_xacts` until another replica's leader resolves them | `demo_lab5.py grade8` runs all three |
+| 8 | Join a raid: the Monster Raid and Tamagotchi logs show both prepares, then the commit (`join transaction committed`); joining with a reserved pet shows the abort. With `MONSTER_RAID_JOIN_PREPARED_PAUSE_SECONDS` set in `.env` (Compose passes it to Monster Raid as `JOIN_PREPARED_PAUSE_SECONDS`), stopping the Monster Raid replica mid-join leaves both transactions in `pg_prepared_xacts` until another replica's leader resolves them | `demo_lab5.py grade8` runs all three |
 | 9 | `GET /services/message-broker/v1/sagas/{battleId}` after a battle (completed) and after a failed accept (compensated); broker and participant logs share the `sagaId` | `demo_lab5.py grade9` checks compensation, broker persistence and a complete battle with worker takeover |
 
 ## Communication contract
@@ -199,7 +200,7 @@ Contract version **1.8.0** (Lab 5 adds the cache, replication, saga and warehous
 | Concurrency | `expectedVersion` and `expectedTurn` reject stale writes with `409`. Balances, reservations and raid HP change inside database transactions. |
 | Pagination | `cursor?` and `limit?` (1 to 100, default 20) return `{items, nextCursor}`. Chat history uses `afterSequence` and `hasMore`. |
 | Responses | Success codes are listed per endpoint; `204` has no body, `202` means work continues and the client polls, `101` is a WebSocket upgrade. Errors: `400` malformed, `401` unauthenticated, `403` forbidden, `404` missing, `409` conflict, `422` invalid value, `429` rate or cooldown limit, `503` dependency unavailable or task capacity reached, `504` task deadline exceeded. All errors use the `Error` body. |
-| Timeouts and retries | Service-to-service calls time out after 2 seconds. Every service must enforce 5-second tasks and 64 concurrent tasks by default, returning `503 TASK_LIMIT_REACHED` or `504 TASK_TIMEOUT`; health/readiness are exempt. Gateway, User Management, Battle, Map and Monster Raid implement this; other owners must add it before migration. After a timeout on a mutation, retry with the same key and read the state; never assume it failed. |
+| Timeouts and retries | Service-to-service calls time out after 2 seconds. Every service enforces 5-second tasks and 64 concurrent tasks by default, returning `503 TASK_LIMIT_REACHED` or `504 TASK_TIMEOUT`; health/readiness are exempt. All services implement these limits. After a timeout on a mutation, retry with the same key and read the state; never assume it failed. |
 | Evolution | Optional fields may be added compatibly. Breaking HTTP changes get `/v2`; breaking events get a new type suffix. |
 
 Example: `POST /v1/pets/{petId}/care` with a bearer token and an `Idempotency-Key`:
@@ -234,7 +235,7 @@ A stale version returns `409`:
 | Guild | guilds, invitations, members and roles, chat messages and sequence | identity and relationships (User Management) |
 | Package Registry | packages, moderators, immutable configurations, global rules, monsters, schedules | enrollment projection (User Management, through the Message Broker) |
 
-There are no cross-database writes or foreign keys; IDs cross the API boundary and the owner validates them. The only cross-database reader is the Lab 5 ETL job, which reads each owner's published `etl` views from a replica with a read-only role ([data warehouse](contracts/data-warehouse.md)). A service that publishes an event writes the business change and an outbox row in one transaction; a worker publishes the outbox with a stable `eventId`. Consumers store processed event IDs in an inbox before committing offsets, and compare `aggregateVersion` so an old event never overwrites a newer state. Failed messages retry with backoff and then land in a dead-letter topic.
+There are no cross-database writes or foreign keys; IDs cross the API boundary and the owner validates them. The only cross-database reader is the Lab 5 ETL job, which reads each owner's published `etl` views from a replica with a read-only role ([data warehouse](contracts/data-warehouse.md)). A service that publishes an event writes the business change and an outbox row in one transaction; a worker publishes the outbox with a stable `eventId`. Consumers store processed event IDs in an inbox before acknowledging, and compare `aggregateVersion` so an old event never overwrites a newer state. Failed messages retry with backoff and then land in a dead-letter topic.
 
 Cross-service workflows complete eventually. The battle workflow (3 and 4) is one long-running saga coordinated by the Message Broker ([transactions](contracts/transactions.md)); the others are driven by their owner:
 
@@ -469,7 +470,7 @@ Ask the Gateway for the socket with `GET /v1/realtime/guilds/{guildId}/connectio
 | server to members | `ChatCreated` | `{type:"message.created", message}` |
 | server to client | `ChatError` | `{type:"error", requestId or null, code, message}` |
 
-The server assigns sender, guild, timestamp and a per-guild increasing sequence. Resending the same `requestId` with the same content replays the acknowledgement; different content returns `IDEMPOTENCY_CONFLICT`. After a reconnect, call `GET /v1/guilds/{guildId}/messages?afterSequence=<last-seen>` until `hasMore` is false. Ping and pong use WebSocket control frames.
+The server assigns sender, guild, timestamp and a per-guild increasing sequence. Resending the same `requestId` with the same content replays the acknowledgement; different content returns `IDEMPOTENCY_CONFLICT`. After a reconnect, call `GET /v1/guilds/{guildId}/messages?afterSequence=<last-seen>` until `hasMore` is false. Ping and pong use WebSocket control frames, and the server pings every 30 seconds. After a server failure such as a database failover, Guild closes the socket with `1013`: reconnect, replay the history with `afterSequence`, and resend unacknowledged messages with the same `requestId`.
 
 ### Live raid WebSocket contract
 
@@ -496,15 +497,15 @@ Agents must follow [AGENTS.md](AGENTS.md) for task setup, validation, commits, P
 
 In this common repository, `main` requires two approving reviews from other collaborators, all review conversations resolved, a passing **Validate contracts** check and a branch that is up to date with its target. A new push dismisses earlier approvals. Direct pushes, force pushes and deletion of `main` are blocked, including for administrators.
 
-Gateway and Service Discovery require two approvals. User Management, Battle, Guild, Package Registry, Tamagotchi and Notification use the same task-branch-to-`main` flow, with **no required approving reviews** while each private repository has a single maintainer. Their `main` branches still require a PR and block force pushes and deletion.
+Gateway and Service Discovery require two approvals. User Management, Battle, Guild, Package Registry, Tamagotchi, Notification, Map, Monster Raid and Message Broker use the same task-branch-to-`main` flow, with **no required approving reviews** while each private repository has a single maintainer (a PR with 0 approvals). Their `main` branches still require a PR and block force pushes and deletion.
 
 - **Rebase and merge** focused PRs to keep a linear history.
 - **Squash and merge** PRs with many commits or fix-up commits; use a Conventional Commit title.
-- Service workflows publish validated merges to `main` as `MAJOR.MINOR.PATCH` and `latest`, and create the matching immutable Git tag. The major version is the lab: `2` for Lab 2 releases, `3` from Lab 3, and `4` for broker-ready releases. Image tags identify successive releases of this project. There is no separate integration or release branch.
+- Service workflows publish validated merges to `main` as `MAJOR.MINOR.PATCH` and `latest`, and create the matching immutable Git tag. The major version is the lab: `2` for Lab 2 releases, `3` from Lab 3, `4` for broker-ready releases and `5` for Lab 5 releases (Service Discovery had no Lab 5 release and stays on `4.x`). Image tags identify successive releases of this project. There is no separate integration or release branch.
 
 ### Branch naming
 
-`<type>/<scope>/<short-description>`, lowercase with hyphens. Scope is a service name (`user-management`, `tamagotchi`, `battle`, `notification`, `map`, `monster-raid`, `guild`, `package-registry`, `gateway`, `service-discovery`) or `common` for the shared repository. The issue number goes in the PR and the closing commit, not the branch.
+`<type>/<scope>/<short-description>`, lowercase with hyphens. Scope is a service name (`user-management`, `tamagotchi`, `battle`, `notification`, `map`, `monster-raid`, `guild`, `package-registry`, `gateway`, `service-discovery`, `message-broker`) or `common` for the shared repository. The issue number goes in the PR and the closing commit, not the branch.
 
 | Type | Example |
 | --- | --- |
@@ -578,7 +579,7 @@ These apply to every service in both languages; reviewers request changes for an
 
 ### Versioning
 
-Releases use Semantic Versioning, tagged on `main` as `vMAJOR.MINOR.PATCH`: breaking public contract change is major, compatible feature is minor, compatible fix is patch. Tags never move. Lab 2 service workflows reserve major `2` for the lab and increment patch versions on validated merges; do not create competing manual release tags. The HTTP contract's `info.version` tracks the contract itself; `/v1` changes only for breaking HTTP interfaces, and event types get a new suffix for incompatible payloads. Update contract, README and examples together whenever an interface changes.
+Releases use Semantic Versioning, tagged on `main` as `vMAJOR.MINOR.PATCH`: breaking public contract change is major, compatible feature is minor, compatible fix is patch. Tags never move. Each lab reserves its major version (`2` to `5`; see [Contribution workflow](#contribution-workflow)) and service workflows increment patch versions on validated merges; do not create competing manual release tags. The HTTP contract's `info.version` tracks the contract itself; `/v1` changes only for breaking HTTP interfaces, and event types get a new suffix for incompatible payloads. Update contract, README and examples together whenever an interface changes.
 
 ### Repository hygiene
 
