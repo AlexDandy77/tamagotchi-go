@@ -8,9 +8,12 @@ import os
 from pathlib import Path
 import re
 import secrets
+import socket
 import subprocess
 import tarfile
 import time
+import urllib.error
+import urllib.request
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,17 +45,34 @@ TOOLS_IMAGE = 'postgres:17.9'
 TLS_SCRIPT = r'''set -eu
 cd /tmp
 quiet() { "$@" 2>/dev/null; }
-quiet openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout ca-key.pem -out ca.pem -days 365 \
+quiet openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout ca-key.pem -out ca.pem -days 3650 \
   -subj "/CN=Tamagotchi local development" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
 files=ca.pem
 for name in "$@"; do
   quiet openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$name-key.pem" -out "$name.csr" -subj "/CN=$name"
   printf 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth,clientAuth\nsubjectAltName=DNS:%s,DNS:localhost\n' "$name" > "$name.ext"
-  quiet openssl x509 -req -in "$name.csr" -CA ca.pem -CAkey ca-key.pem -CAcreateserial -out "$name.pem" -days 365 -extfile "$name.ext"
+  quiet openssl x509 -req -in "$name.csr" -CA ca.pem -CAkey ca-key.pem -CAcreateserial -out "$name.pem" -days 825 -extfile "$name.ext"
   files="$files $name.pem $name-key.pem"
 done
 tar -cf - $files
 '''
+# Runs in the tools container against the read-only bundle: prints every certificate that expires
+# within RENEW_DAYS. The CA key exists only in the generating container, never on the host.
+RENEW_DAYS = 30
+# Exit 2 when /tls or a certificate cannot be read: that is an error, not an expiring certificate.
+TLS_CHECK_SCRIPT = r'''cd /tls || exit 2
+for name in ca "$@"; do
+  [ -r "$name.pem" ] || { echo "cannot read $name.pem" >&2; exit 2; }
+  openssl x509 -checkend %d -noout -in "$name.pem" >/dev/null 2>&1 || echo "$name"
+done
+''' % (RENEW_DAYS * 86400)
+# Written when the bundle is replaced; the next `up` recreates the containers, then removes it.
+TLS_CHANGED_MARKER = 'tls-changed'
+# Light profile (compose.light.yaml): the replicas it leaves out, and the optional stacks it moves into profiles.
+LIGHT_FILE = 'compose.light.yaml'
+LIGHT_EXTRA_REPLICAS = ('guild-2', 'guild-3', 'monster-raid-2', 'monster-raid-3')
+LIGHT_OPTIONAL = {'monitoring': ('prometheus', 'loki', 'alloy', 'grafana'), 'analytics': ('warehouse', 'etl')}
+GATEWAY_READYZ = 'http://127.0.0.1:8080/readyz'
 
 def run(args, **kwargs):
     kwargs.setdefault('check', True)
@@ -98,18 +118,44 @@ def env_file():
         print('Kept existing image selections:', ', '.join(image_overrides),
               '— review these keys against .env.example before upgrading; setup does not change them.')
 
+def expiring_certificates(tls_dir):
+    """Names of the certificates (the CA included) that expire within RENEW_DAYS, checked in the tools container."""
+    result = run(['docker', 'run', '--rm', '--entrypoint', 'sh', '-v', f'{tls_dir}:/tls:ro', TOOLS_IMAGE,
+                  '-c', TLS_CHECK_SCRIPT, '--', *TLS_SERVICES], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+    if result.returncode:
+        detail = (result.stderr or b'').decode(errors='replace').strip() or f'exit status {result.returncode}'
+        raise SystemExit(f'Cannot check the TLS certificates in {tls_dir} ({detail}); fix the directory or remove it to regenerate.')
+    return result.stdout.decode().split()
+
 def tls_bundle(directory):
-    """One development CA and a certificate per service (CN = service name). Replaces an incomplete bundle."""
+    """One development CA and a certificate per service (CN = service name). Replaces an incomplete
+    bundle, and one with a certificate that expires within RENEW_DAYS. Returns whether it generated a bundle."""
     tls_dir = directory / 'tls'
     expected = {'ca.pem'} | {f'{s}.pem' for s in TLS_SERVICES} | {f'{s}-key.pem' for s in TLS_SERVICES}
+    backup = reason = None
     if tls_dir.exists():
-        if expected <= set(os.listdir(tls_dir)):
-            return
+        try:
+            present = set(os.listdir(tls_dir))
+        except OSError as error:
+            raise SystemExit(f'Cannot read {tls_dir} ({error}); fix the directory or remove it to regenerate.')
+        if expected <= present:
+            expiring = expiring_certificates(tls_dir)
+            if not expiring:
+                return False
+            reason = f'a certificate expires within {RENEW_DAYS} days ({", ".join(expiring)})'
+        else:
+            reason = 'incomplete'
         backup = directory / time.strftime('tls.replaced-%Y%m%d%H%M%S')
-        tls_dir.rename(backup)
-        print(f'Replaced the incomplete TLS bundle; the old one is kept in {backup.relative_to(ROOT)}. Restart all services.')
     result = run(['docker', 'run', '--rm', '-i', '--entrypoint', 'sh', TOOLS_IMAGE, '-s', '--', *TLS_SERVICES],
                  input=TLS_SCRIPT.encode(), stdout=subprocess.PIPE)
+    # Whenever a bundle is generated, the next `up` recreates the containers (a first bundle included), then
+    # removes the marker. It is written before the old bundle moves, so an interrupted run still recreates.
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    (directory / TLS_CHANGED_MARKER).touch()
+    if backup:
+        tls_dir.rename(backup)
+        print(f'Replaced the TLS bundle ({reason}); the old one is kept in {backup.relative_to(ROOT)}. '
+              'The next `up` recreates the containers that use it.')
     tls_dir.mkdir(mode=0o700)
     with tarfile.open(fileobj=io.BytesIO(result.stdout)) as archive:
         for member in archive.getmembers():
@@ -119,6 +165,7 @@ def tls_bundle(directory):
             public = member.name.endswith('.pem') and not member.name.endswith('-key.pem')
             readable = public or member.name.removesuffix('-key.pem') in NON_ROOT_SERVICES
             write_private(tls_dir / member.name, archive.extractfile(member).read(), 0o444 if readable else 0o600)
+    return True
 
 # Defaults that earlier setups wrote to .env, before every service adopted discovery routing.
 PREVIOUS_MANAGED_DEFAULTS = ('user-management,battle,map,monster-raid,tamagotchi,notification',)
@@ -167,6 +214,18 @@ def raid_join_default():
         print('Raid joins now use the two-phase commit (MONSTER_RAID_JOIN_COMMIT=two-phase).')
 
 
+def deployment_name():
+    """Compose passes DEPLOYMENT_NAME to Service Discovery; the machine's host name, as a valid instance name, unless set."""
+    path = ROOT / '.env'
+    data = path.read_text()
+    if re.search(r'^DEPLOYMENT_NAME=.+$', data, re.M) or os.environ.get('DEPLOYMENT_NAME', '').strip():
+        return
+    name = re.sub(r'[^a-z0-9-]', '-', socket.gethostname().lower().split('.')[0]).strip('-') or 'lab'
+    data = re.sub(r'^DEPLOYMENT_NAME=.*\n?', '', data, flags=re.M)
+    path.write_text(data + ('' if data.endswith('\n') or not data else '\n') + 'DEPLOYMENT_NAME=' + name + '\n')
+    print('Set DEPLOYMENT_NAME to', name)
+
+
 def demo_admin():
     """Fill only the local demo default; explicit admins always win."""
     path = ROOT / '.env'
@@ -189,6 +248,7 @@ def setup():
     broker_defaults()
     raid_join_default()
     demo_admin()
+    deployment_name()
     directory = ROOT / '.secrets'
     directory.mkdir(mode=0o700, exist_ok=True)
     key = directory / 'jwt.pem'
@@ -354,8 +414,8 @@ WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='etl_reader')\\gexec
             'mongosh', '--quiet', '--nodb', '--eval', script, stdout=subprocess.DEVNULL)
     print('Missing databases/roles created; existing data and passwords preserved.')
 
-def refresh_images():
-    """Use the configured repositories' latest service images on every startup."""
+def refresh_images(offline=False):
+    """Use the configured repositories' latest service images on every startup; offline starts from the cache."""
     values = environment()
     for service in IMAGES:
         key = service.upper().replace('-', '_') + '_IMAGE'
@@ -367,9 +427,85 @@ def refresh_images():
         prefix, separator, name = image.rpartition('/')
         repository = name.split(':', 1)[0]
         os.environ[key] = (prefix + separator if separator else '') + repository + ':latest'
+    if offline:
+        print('Offline: no images are pulled; starting from the cached images.', flush=True)
+        return
     print('Checking Docker Hub for latest service images before startup.', flush=True)
-    # A missing/inaccessible tag aborts before migrations or container changes.
-    compose('pull', '--policy', 'always')
+    # A missing/inaccessible tag aborts before migrations or container changes. Only the team's
+    # images are refreshed; the others (databases, cache, monitoring) are pulled when missing.
+    compose('pull', '--policy', 'always', *IMAGES)
+    compose('pull', '--policy', 'missing')
+
+
+def unhealthy_containers():
+    """Services of the deployment whose container is not running, or is not healthy, per `docker compose ps`."""
+    output = compose('ps', '--format', 'json', stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False).stdout.decode()
+    try:
+        rows = json.loads(output)
+    except ValueError:  # older Compose prints one JSON object per line
+        rows = [json.loads(line) for line in output.splitlines() if line.strip()]
+    rows = rows if isinstance(rows, list) else [rows]
+    return sorted({row.get('Service') or row.get('Name') for row in rows
+                   if row.get('State') != 'running' or row.get('Health') in ('unhealthy', 'starting')} - {None})
+
+
+def report_gateway_readiness():
+    """After a failed `up`: names the owners Gateway's /readyz reports as not ready (each `field` of
+    error.details whose `reason` is "not ready" in its 503 answer); without that, lists the containers
+    `docker compose ps` shows as unhealthy."""
+    owners, status = None, None
+    try:
+        try:
+            with urllib.request.urlopen(GATEWAY_READYZ, timeout=5) as response:
+                status, body = response.status, response.read()
+        except urllib.error.HTTPError as error:
+            status, body = error.code, error.read()
+        if status == 200:
+            return
+        try:
+            details = json.loads(body)['error']['details']
+            owners = [d['field'] for d in details if isinstance(d, dict) and d.get('reason') == 'not ready'
+                      and isinstance(d.get('field'), str)] or None
+        except (ValueError, KeyError, TypeError):
+            owners = None
+    except Exception as error:  # unreachable, or a broken answer (http.client.HTTPException included)
+        print(f'Gateway /readyz is not reachable ({error}); see: docker compose logs gateway')
+    if owners:
+        print(f'Gateway /readyz answers {status}. Owners not ready: {", ".join(owners)}.')
+        return
+    if status is not None:
+        print(f'Gateway /readyz answers {status} without naming the owners that are not ready.')
+    try:
+        unhealthy = unhealthy_containers()
+    except Exception:
+        unhealthy = None
+    if unhealthy:
+        print('Containers not running or not healthy:', ', '.join(unhealthy))
+    elif unhealthy is None:
+        print('Could not list the containers; run: docker compose ps')
+
+
+def light_cleanup():
+    """Switching a running full lab to the light one: removes the containers the light profile leaves out
+    (data volumes stay). Stacks enabled with COMPOSE_PROFILES are kept."""
+    enabled = set(environment().get('COMPOSE_PROFILES', '').split(','))
+    names = [*LIGHT_EXTRA_REPLICAS, *(n for group, members in LIGHT_OPTIONAL.items() if group not in enabled for n in members)]
+    result = compose('rm', '-sf', *names, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=False)
+    if result.returncode:
+        detail = (result.stderr or b'').decode(errors='replace').strip()
+        print(f'Warning: could not remove the containers the light profile leaves out ({detail or "exit status " + str(result.returncode)}); '
+              'they may still be running.')
+
+
+def recreate_after_new_certificates(light):
+    """A replaced TLS bundle (new CA) only reaches containers that are recreated."""
+    marker = ROOT / '.secrets' / TLS_CHANGED_MARKER
+    if not marker.exists():
+        return
+    print('The TLS bundle changed; recreating the containers that use it.', flush=True)
+    names = (*IMAGES, *(() if light else LIGHT_EXTRA_REPLICAS))
+    compose('up', '-d', '--no-deps', '--pull', 'never', '--force-recreate', *names)
+    marker.unlink()
 
 
 def grant_etl_reader():
@@ -402,12 +538,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command', choices=['setup', 'up', 'provision', 'migrate', 'seed', 'down', 'status', 'db-status', 'etl'])
     parser.add_argument('--full', action='store_true', help='etl: empty the warehouse and rebuild it from scratch')
+    parser.add_argument('--offline', action='store_true', help='up: pull nothing; start from the cached images')
+    parser.add_argument('--light', action='store_true', help='up/down/status: one replica per service, monitoring and analytics off (compose.light.yaml)')
     arguments = parser.parse_args()
     command = arguments.command
+    if arguments.light:
+        os.environ['COMPOSE_FILE'] = os.pathsep.join(['compose.yaml', LIGHT_FILE])
     if command == 'setup':
         setup()
     elif command == 'up':
-        refresh_images()
+        refresh_images(arguments.offline)
+        # Certificates that expire within 30 days are replaced here too, before any container needs them.
+        tls_bundle(ROOT / '.secrets')
+        if arguments.light:
+            light_cleanup()
         # --remove-orphans first: a Lab 4 postgres container left running would still answer for
         # the alias postgres and hold the volume the copy reads.
         compose('up', '-d', '--wait', '--pull', 'never', '--remove-orphans', *DATA_SERVICES)
@@ -420,7 +564,12 @@ def main():
             compose('run', '--rm', '--no-deps', '--pull', 'never', service, 'seed')
         grant_etl_reader()
         # --remove-orphans drops containers of services Compose no longer defines, such as Kafka.
-        compose('up', '-d', '--wait', '--pull', 'never', '--remove-orphans')
+        try:
+            recreate_after_new_certificates(arguments.light)
+            compose('up', '-d', '--wait', '--pull', 'never', '--remove-orphans')
+        except subprocess.CalledProcessError:
+            report_gateway_readiness()
+            raise
     elif command == 'provision':
         provision()
     elif command in ('migrate', 'seed'):
