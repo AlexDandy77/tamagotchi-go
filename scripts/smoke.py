@@ -40,6 +40,16 @@ def request(base, method, path, body=None, token=None, key=None, expected=200, e
         raise AssertionError(f'{method} {path}: expected {expected}, got {status}')
     return json.loads(raw) if raw else None
 
+def owned_primary(token):
+    """Returns the player's primary pet ID, first selecting an owned pet when there is none: a battle the
+    player lost by forfeit may have captured the primary pet (Battle collection runs alternate the loser)."""
+    roster = request(PETS, 'GET', '/v1/pets', token=token)
+    if roster.get('primaryPetId') or not roster['pets']:
+        return roster.get('primaryPetId')
+    pet = roster['pets'][0]['id']
+    request(PETS, 'PUT', '/v1/pets/primary', {'petId': pet}, token, str(uuid.uuid4()))
+    return pet
+
 class LiveSocket:
     """A minimal ws:// client for the negotiated sockets: it sends and reads JSON text frames,
     reads close frames and answers pings. Never print the credentials it carries."""
@@ -136,7 +146,7 @@ def main():
     assert request(USERS, 'GET', '/v1/relationships', token=a)['items']
     # A pending challenge only stores the pet IDs; ownership is checked on acceptance, which this
     # check never reaches, so a fresh lab's single starter pet is enough.
-    challenge_body = {'opponentId': bob['user']['id'], 'primaryPetId': request(PETS, 'GET', '/v1/pets', token=a)['primaryPetId'],
+    challenge_body = {'opponentId': bob['user']['id'], 'primaryPetId': owned_primary(a),
                       'secondaryPetId': str(uuid.uuid4()), 'boostIds': []}
     key = str(uuid.uuid4())
     challenge = request(BATTLE, 'POST', '/v1/battles', challenge_body, a, key, 201)
