@@ -2,7 +2,7 @@
 
 Lab 5 replicates every service database and fails over automatically. PostgreSQL runs as a three-node **Patroni** cluster, and MongoDB as a three-member **replica set**. Each database therefore has a primary and **two replicas**. Services keep their current connection settings: the address `postgres:5432` always reaches the current primary.
 
-Status: **proposed** (Lab 5).
+Status: **in use** (Lab 5).
 
 ## PostgreSQL
 

@@ -1,0 +1,33 @@
+# Opt-in light profile for small machines: python3 scripts/lab.py up --light
+# (docker compose -f compose.yaml -f compose.light.yaml ...). The default compose.yaml is the graded
+# deployment and is unchanged. This file only
+#   - runs one replica of every scaled service (Guild and Monster Raid replicas are left out),
+#   - moves monitoring and the analytics stack into profiles, which are off unless enabled
+#     (COMPOSE_PROFILES=monitoring,analytics python3 scripts/lab.py up --light),
+#   - caps each MongoDB member's WiredTiger cache at 0.25 GB.
+# The three Patroni nodes, etcd, HAProxy, three Valkey nodes and three Mongo members stay, so
+# replication, failover and the cache ring still work. Containers: 22 (11 data stores, Gateway,
+# Service Discovery, Message Broker, 8 services); 44 in the default deployment.
+services:
+  user-management: {deploy: {replicas: 1}}
+  battle: {deploy: {replicas: 1}}
+  package-registry: {deploy: {replicas: 1}}
+  map: {deploy: {replicas: 1}}
+  tamagotchi: {deploy: {replicas: 1}}
+  notification: {deploy: {replicas: 1}}
+  guild-2: {profiles: [full]}
+  guild-3: {profiles: [full]}
+  monster-raid-2: {profiles: [full]}
+  monster-raid-3: {profiles: [full]}
+  prometheus: {profiles: [monitoring]}
+  loki: {profiles: [monitoring]}
+  alloy: {profiles: [monitoring]}
+  grafana: {profiles: [monitoring]}
+  warehouse: {profiles: [analytics]}
+  etl: {profiles: [analytics]}
+  mongo:
+    command: [mongod, --replSet, rs0, --keyFile, /data/configdb/keyfile, --bind_ip_all, --wiredTigerCacheSizeGB, '0.25']
+  mongo-2:
+    command: [mongod, --replSet, rs0, --keyFile, /data/configdb/keyfile, --bind_ip_all, --wiredTigerCacheSizeGB, '0.25']
+  mongo-3:
+    command: [mongod, --replSet, rs0, --keyFile, /data/configdb/keyfile, --bind_ip_all, --wiredTigerCacheSizeGB, '0.25']

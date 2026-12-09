@@ -12,7 +12,7 @@ import time
 import urllib.parse
 import uuid
 import lab
-from smoke import LiveSocket, request, USERS
+from smoke import LiveSocket, owned_primary, request, USERS
 
 GATEWAY = 'http://127.0.0.1:8080'
 RAIDS = GATEWAY + '/services/monster-raid'
@@ -59,7 +59,7 @@ def internal(method, path, body, host='monster-raid'):
 def primary_pet(token):
     # Tamagotchi provisions the starter from the enrollment event, so it can lag a fresh start.
     for _ in range(20):
-        pet = request(PETS, 'GET', '/v1/pets', token=token).get('primaryPetId')
+        pet = owned_primary(token)
         if pet:
             return pet
         time.sleep(0.5)

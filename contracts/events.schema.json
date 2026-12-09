@@ -489,6 +489,21 @@
       "format": "uuid",
       "description": "UUID string identifying an existing resource."
     },
+    "RecipientPackages": {
+      "description": "Optional per-package push routing: each key is a recipient's user ID, each value the non-empty list of distinct package IDs of that user's pets in this event. Notification pushes to that recipient only on devices registered for those packages; a recipient without an entry is pushed on all of their devices.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/ID"
+      },
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/ID"
+        },
+        "minItems": 1,
+        "uniqueItems": true
+      }
+    },
     "Time": {
       "type": "string",
       "format": "date-time",
@@ -607,6 +622,9 @@
         },
         "loserId": {
           "$ref": "#/$defs/ID"
+        },
+        "recipientPackages": {
+          "$ref": "#/$defs/RecipientPackages"
         }
       },
       "required": [
@@ -637,6 +655,9 @@
           },
           "minItems": 1,
           "uniqueItems": true
+        },
+        "recipientPackages": {
+          "$ref": "#/$defs/RecipientPackages"
         }
       },
       "required": [
@@ -661,6 +682,9 @@
         },
         "newOwnerId": {
           "$ref": "#/$defs/ID"
+        },
+        "recipientPackages": {
+          "$ref": "#/$defs/RecipientPackages"
         }
       },
       "required": [
@@ -749,6 +773,9 @@
             "$ref": "#/$defs/ID"
           },
           "uniqueItems": true
+        },
+        "recipientPackages": {
+          "$ref": "#/$defs/RecipientPackages"
         }
       },
       "required": [

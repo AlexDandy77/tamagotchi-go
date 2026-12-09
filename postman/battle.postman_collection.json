@@ -336,6 +336,7 @@
               "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
               "if (pm.response.code !== 200) { pm.execution.setNextRequest(null); } else {",
               "  const funded = pm.response.json().globalAvailable >= 10;",
+              "  pm.environment.set(\"aliceCoins\", pm.response.json().globalAvailable);",
               "  if (!funded) pm.execution.setNextRequest(null);",
               "  pm.test(\"Enough available currency for the stake\", () => pm.expect(funded, \"Earn at least 10 available global coins through raids before battling.\").to.eql(true));",
               "}"
@@ -587,6 +588,7 @@
               "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
               "if (pm.response.code !== 200) { pm.execution.setNextRequest(null); } else {",
               "  const funded = pm.response.json().globalAvailable >= 10;",
+              "  pm.environment.set(\"bobCoins\", pm.response.json().globalAvailable);",
               "  if (!funded) pm.execution.setNextRequest(null);",
               "  pm.test(\"Enough available currency for the stake\", () => pm.expect(funded, \"Earn at least 10 available global coins through raids before battling.\").to.eql(true));",
               "}"
@@ -994,6 +996,10 @@
             "type": "text/javascript",
             "exec": [
               "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "// The player with more coins forfeits, so repeated runs even the wallets out instead of draining one.",
+              "const aliceForfeits = Number(pm.environment.get(\"aliceCoins\")) > Number(pm.environment.get(\"bobCoins\"));",
+              "pm.environment.set(\"forfeiter\", aliceForfeits ? \"alice\" : \"bob\");",
+              "if (!aliceForfeits) pm.execution.setNextRequest(\"Forfeit\");",
               ""
             ]
           }
@@ -1001,7 +1007,7 @@
       ]
     },
     {
-      "name": "Forfeit",
+      "name": "Bob attacks before alice forfeits",
       "request": {
         "method": "POST",
         "header": [
@@ -1021,7 +1027,7 @@
         "url": "{{battle}}/v1/battles/{{battleId}}/actions",
         "body": {
           "mode": "raw",
-          "raw": "{\"action\": \"forfeit\", \"expectedTurn\": 2}",
+          "raw": "{\"action\": \"attack\", \"expectedTurn\": 2}",
           "options": {
             "raw": {
               "language": "json"
@@ -1030,6 +1036,59 @@
         }
       },
       "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              ""
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Forfeit",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{forfeitToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{$guid}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{battle}}/v1/battles/{{battleId}}/actions",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"action\": \"forfeit\", \"expectedTurn\": {{forfeitTurn}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const alice = pm.environment.get(\"forfeiter\") === \"alice\";",
+              "pm.variables.set(\"forfeitToken\", pm.environment.get(alice ? \"aliceToken\" : \"bobToken\"));",
+              "pm.variables.set(\"forfeitTurn\", alice ? 3 : 2);"
+            ]
+          }
+        },
         {
           "listen": "test",
           "script": {

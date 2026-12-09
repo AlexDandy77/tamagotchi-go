@@ -143,7 +143,7 @@ Owners keep verifying an ES256 assertion in `X-Gateway-Identity`, with the claim
 ### Load balancing, circuit breaker and rerouting
 
 - **Load-based choice.** The broker sends each request to the available instance with the lowest score. Score = the `load.percent` that Service Discovery last read for the instance plus 100 × in-flight requests / `MAX_CONCURRENT_TASKS` for the broker's own in-flight requests to it. Equal scores rotate round-robin.
-- **Circuit breaker per instance.** It counts transport errors, timeouts and `5xx`; a `4xx` never counts. Three failures within `3.5 × TASK_TIMEOUT_SECONDS` (17.5 s) open the breaker:
+- **Circuit breaker per instance.** It counts transport errors, timeouts and `5xx`; a `4xx` never counts, and neither does a `503` with code `TASK_LIMIT_REACHED` or `DEPENDENCY_UNAVAILABLE` from the owner: that instance is answering correctly and reports its own overload (the limit is per replica) or a failed dependency, so the instance is not penalised. `TASK_LIMIT_REACHED` is rerouted to another instance when the request is safe to reroute; `DEPENDENCY_UNAVAILABLE` is not rerouted and goes back to the caller as is. Three failures within `3.5 × TASK_TIMEOUT_SECONDS` (17.5 s) open the breaker:
   - it logs `circuit opened`;
   - the instance leaves the broker's pool;
   - the broker reports it with `POST /v1/services/{service}/instances/{instanceId}/eject`.

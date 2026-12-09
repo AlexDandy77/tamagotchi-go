@@ -219,7 +219,21 @@
       "type": "text/javascript",
       "exec": [
        "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
-       "pm.test(\"Alice projected from User Management events\", () => pm.expect(pm.response.json().items.map(e => e.userId)).to.include(pm.environment.get(\"aliceId\")));"
+       "// A lab that has run the smoke tests holds more players than one page: follow nextCursor until Alice appears.",
+       "const alice = pm.environment.get(\"aliceId\");",
+       "const pageUrl = cursor => pm.environment.get(\"registry\") + \"/v1/packages/\" + pm.environment.get(\"seedPackageId\") + \"/users?limit=100&cursor=\" + encodeURIComponent(cursor);",
+       "const look = page => {",
+       "  const ids = page.items.map(e => e.userId);",
+       "  if (ids.includes(alice) || !page.nextCursor) {",
+       "    pm.test(\"Alice projected from User Management events\", () => pm.expect(ids).to.include(alice));",
+       "    return;",
+       "  }",
+       "  pm.sendRequest({ url: pageUrl(page.nextCursor), method: \"GET\", header: { Authorization: \"Bearer \" + pm.environment.get(\"aliceToken\") } }, (err, res) => {",
+       "    if (err || res.code !== 200) return pm.test(\"next enrollment page\", () => pm.expect.fail(err ? String(err) : \"HTTP \" + res.code));",
+       "    look(res.json());",
+       "  });",
+       "};",
+       "look(pm.response.json());"
       ]
      }
     }

@@ -144,7 +144,7 @@ refreshToken: string
 
 #### Session
 
-Access token lifetime 900 seconds. Store refresh tokens securely; never publish in events.
+Access token lifetime 900 seconds in production, and 12 hours (43200 seconds) with `APP_ENV=development`; `expiresIn` always equals the effective lifetime. Store refresh tokens securely; never publish in events.
 
 ```text
 accessToken: string
@@ -1095,6 +1095,7 @@ Payload for battle.finished.v1
 battleId: ID
 winnerId: ID
 loserId: ID
+recipientPackages?: map<(ID)[]>
 ```
 
 #### PetUsedV1Data
@@ -1105,6 +1106,7 @@ Payload for pet.used.v1
 activityId: ID
 petIds: (ID)[]
 ownerIds: (ID)[]
+recipientPackages?: map<(ID)[]>
 ```
 
 #### PetCapturedV1Data
@@ -1116,6 +1118,7 @@ battleId: ID
 petId: ID
 previousOwnerId: ID
 newOwnerId: ID
+recipientPackages?: map<(ID)[]>
 ```
 
 #### GuildInvitedV1Data
@@ -1149,6 +1152,7 @@ raidId: ID
 guildId: ID
 outcome: "won" / "failed" / "cancelled"
 recipientIds: (ID)[]
+recipientPackages?: map<(ID)[]>
 ```
 
 #### ChatAuthenticate

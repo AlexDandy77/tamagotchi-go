@@ -47,7 +47,8 @@ class Probe:
         except urllib.error.HTTPError as error:
             response = error
         with response:
-            assert response.status == expected, f'{label}: expected HTTP {expected}, got {response.status}'
+            allowed = expected if isinstance(expected, tuple) else (expected,)
+            assert response.status in allowed, f'{label}: expected HTTP {expected}, got {response.status}'
             instance = response.headers.get('X-Served-By', '')
             assert re.fullmatch(r'user-management/[a-z0-9][a-z0-9-]{0,62}', instance) and instance != 'user-management/static', \
                 f'{label}: Gateway did not identify a discovered User Management replica'
@@ -129,7 +130,12 @@ def main():
             break
     assert len(probe.observed['refresh']) >= 2, 'Refresh did not reach two discovered replicas'
     print('PASS: rotating shared refresh session on', ', '.join(sorted(probe.observed['refresh'])), flush=True)
+    # With APP_ENV=development a rotated token is accepted once more for a short window, so two browser
+    # tabs refreshing together both stay signed in; after that one reuse it is refused as in production.
+    reuse = environment().get('APP_ENV', 'production') == 'development'
     for previous in consumed:
+        if reuse:
+            probe.call('reused refresh', 'POST', '/v1/auth/refresh', {'refreshToken': previous}, expected=(200, 401))
         probe.call('consumed refresh', 'POST', '/v1/auth/refresh', {'refreshToken': previous}, expected=401)
 
     body, key = {'username': 'updated_' + uuid.uuid4().hex[:16]}, str(uuid.uuid4())

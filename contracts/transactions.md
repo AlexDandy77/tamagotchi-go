@@ -2,7 +2,7 @@
 
 A battle changes three databases: User Management (stakes and boosts), Tamagotchi (pets, XP and ownership) and Battle (the battle itself). Lab 5 makes this change all-or-nothing with a **long-running saga** whose **coordinator is the Message Broker**. For the battle, the saga replaces the two-phase commit (2PC) that the lab asks for first; [why](#from-two-phase-commit-to-a-saga) is explained below. Joining a raid, which changes Monster Raid's and Tamagotchi's databases in one short step, is a real [two-phase commit](#two-phase-commit-joining-a-raid) coordinated by Monster Raid.
 
-Status: **proposed** (Lab 5). The gRPC API is the `Saga` service in [proto/broker.proto](proto/broker.proto); the admin routes are in [message-broker.openapi.yaml](message-broker.openapi.yaml).
+Status: **in use** (Lab 5). The gRPC API is the `Saga` service in [proto/broker.proto](proto/broker.proto); the admin routes are in [message-broker.openapi.yaml](message-broker.openapi.yaml).
 
 ## From two-phase commit to a saga
 
