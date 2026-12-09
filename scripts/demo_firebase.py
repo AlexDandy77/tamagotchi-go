@@ -8,10 +8,13 @@ at .secrets/fcm/fcm-service-account.json and the web app's public config at .sec
 
     python scripts/demo_firebase.py                  # all 6 steps
     python scripts/demo_firebase.py --only battle    # one step (and what it needs)
+    python scripts/demo_firebase.py --two-packages   # Player A in one new package, Player B in another
 
 It creates two fresh players, opens one page per player (Player A on http://localhost:5173, Player B on
 http://localhost:5174: different ports are different sites, so each gets its own Firebase token), registers each
-page's token as that player's device, and then waits for Enter before every step. Player A does everything to
+page's token as that player's device in every package the player is in, and then waits for Enter before every
+step. With --two-packages each player starts in a package of their own, so each window shows its own package's
+pushes; the report names the package every push was sent for. Player A does everything to
 Player B, so B receives all 9 notification types and A the 6 that go to both sides. After every step it prints
 what each player received and whether Notification pushed it. Nothing secret is printed.
 """
@@ -52,7 +55,7 @@ class PlayerPage:
     """One player's page server: serves the demo page and receives that browser's Firebase token."""
 
     def __init__(self, role, name, config):
-        self.role, self.name, self.token, self.registered, self.device_id = role, name, None, False, None
+        self.role, self.name, self.token, self.registered, self.device_ids = role, name, None, False, set()
         self.url = f'http://localhost:{PORTS[role]}/'
         config_js = ('export const firebaseConfig = ' + json.dumps(config) + '\n').encode()
         page = self
@@ -100,6 +103,7 @@ class Run:
     """State the steps share: the players' sessions, pets, guild and pending battle."""
     a = b = a_id = b_id = admin = guild_id = battle_path = None
     rosters = None
+    packages = labels = None  # role -> the packages that player is in; package ID -> its name in the report
 
 
 # ---- the steps; each says in plain words what happens and which pushes to expect ----
@@ -189,6 +193,8 @@ STEPS = [
      'expect': {'A': ['battle.finished.v1', 'pet.used.v1', 'pet.captured.v1'],
                 'B': ['battle.finished.v1', 'pet.used.v1', 'pet.captured.v1']}},
 ]
+# Messages to the user go to every device the player registered; the others follow the package of the pets involved.
+TO_THE_USER = {'map.encountered.v1', 'friend.requested.v1', 'guild.invited.v1', 'raid.started.v1', 'battle.requested.v1'}
 WHY_NOTHING = {'friend': 'only the person asked is told', 'guild': 'only the person invited is told',
                'challenge': 'only the person challenged is told'}
 
@@ -200,7 +206,7 @@ def notifications(token):
 
 
 def push_outcomes(since):
-    """(eventId, deviceId) -> push log messages, from every Notification replica."""
+    """(eventId, deviceId) -> [(push log message, packageId)], from every Notification replica."""
     out = subprocess.run(['docker', 'compose', 'logs', 'notification', '--since', since, '--no-log-prefix'],
                          cwd=ROOT, capture_output=True, text=True, encoding='utf-8', errors='replace').stdout
     outcomes = {}
@@ -210,7 +216,7 @@ def push_outcomes(since):
         except ValueError:
             continue
         if entry.get('destination') == 'fcm' and entry.get('eventId'):
-            outcomes.setdefault((entry['eventId'], entry.get('deviceId')), []).append(entry.get('msg'))
+            outcomes.setdefault((entry['eventId'], entry.get('deviceId')), []).append((entry.get('msg'), entry.get('packageId')))
     return outcomes
 
 
@@ -229,11 +235,18 @@ def collect(run, seen, expect, seconds=45):
     return new, {p: set(expect[p]) - {n['type'] for n in new[p]} for p in tokens}
 
 
-def report(step, new, missing, since, devices):
-    pushes = [(n['eventId'], devices[p]) for p in new for n in new[p]]
+def report(step, new, missing, since, devices, labels):
+    """devices: role -> the window's device IDs (one per package the player is in)."""
+    def logged(outcomes, event, player):
+        return [entry for device in devices[player] for entry in outcomes.get((event, device), [])]
+
+    def sent(outcomes, event, player):
+        return [package for message, package in logged(outcomes, event, player) if message == 'push sent']
+
+    pushes = [(n['eventId'], p) for p in new for n in new[p]]
     deadline = time.monotonic() + 20
     outcomes = push_outcomes(since)
-    while pushes and not all('push sent' in outcomes.get(k, []) for k in pushes) and time.monotonic() < deadline:
+    while pushes and not all(sent(outcomes, *k) for k in pushes) and time.monotonic() < deadline:
         time.sleep(1)
         outcomes = push_outcomes(since)
     ok = True
@@ -242,12 +255,13 @@ def report(step, new, missing, since, devices):
         if not new[player] and not step['expect'][player]:
             print(f"  ✓ {player}  nothing, as expected ({WHY_NOTHING.get(step['key'], 'not a recipient')})")
         for n in sorted(new[player], key=lambda n: n['createdAt']):
-            logged = outcomes.get((n['eventId'], devices[player]), [])
-            sent = 'push sent' in logged
+            lines, packages = logged(outcomes, n['eventId'], player), sent(outcomes, n['eventId'], player)
             expected = n['type'] in step['expect'][player]
-            ok &= sent and expected
-            mark = '✓' if sent and expected else '✗'
-            note = 'push sent' if sent else (logged[-1] if logged else 'not pushed')
+            ok &= bool(packages) and expected
+            mark = '✓' if packages and expected else '✗'
+            where = ('to all the player\'s devices' if n['type'] in TO_THE_USER
+                     else f"for {labels.get(packages[0], 'its package')}" if packages else '')
+            note = f'push sent {where}' if packages else (lines[-1][0] if lines else 'not pushed')
             extra = '' if expected else '  (not expected)'
             print(f"  {mark} {player}  {TITLES.get(n['type'], n['type']):<19} event {n['eventId'][:8]}  {note}{extra}")
         for t in sorted(missing[player]):
@@ -277,25 +291,34 @@ def preflight():
     return json.loads(WEB_CONFIG.read_text())
 
 
-def setup(chosen):
+def setup(chosen, two_packages=False):
     run = Run()
     password = environment()['SEED_PASSWORD']
     names = {}
+    if two_packages or chosen & {'raid', 'challenge', 'battle'}:
+        run.admin = request(USERS, 'POST', '/v1/auth/login',
+                            {'email': 'alice@demo.invalid', 'password': password})['accessToken']
+    home, run.labels = {'A': PACKAGE, 'B': PACKAGE}, {PACKAGE: 'the demo package'}
+    if two_packages:
+        home = {role: create_battle_package(run.admin) for role in ('A', 'B')}
+        run.labels = {home['A']: 'package A', home['B']: 'package B'}
+    run.packages = {role: [home[role]] for role in ('A', 'B')}
     for role in ('A', 'B'):
         name = f'demo_{role.lower()}_' + key().replace('-', '')[:8]
-        body = {'username': name, 'email': name + '@demo.invalid', 'password': password, 'packageId': PACKAGE}
+        body = {'username': name, 'email': name + '@demo.invalid', 'password': password, 'packageId': home[role]}
         session = request(USERS, 'POST', '/v1/auth/register', body, key=key(), expected=201)
         setattr(run, role.lower(), session['accessToken'])
         setattr(run, role.lower() + '_id', session['user']['id'])
         names[role] = name
     if chosen & {'raid', 'challenge', 'battle'}:
-        run.admin = request(USERS, 'POST', '/v1/auth/login',
-                            {'email': 'alice@demo.invalid', 'password': password})['accessToken']
         battle = bool(chosen & {'challenge', 'battle'})
         if battle:
+            # A second pet for each player's loadout; pushes about those pets are sent for this package.
             package = create_battle_package(run.admin)
-            for token in (run.a, run.b):
+            run.labels[package] = 'the battle package'
+            for role, token in (('A', run.a), ('B', run.b)):
                 request(USERS, 'PUT', f'/v1/users/me/packages/{package}', token=token, key=key())
+                run.packages[role].append(package)
 
         def ready(roster):
             return len(roster['pets']) >= 2 and bool(roster['secondaryPetIds']) if battle else len(roster['pets']) > 0
@@ -321,13 +344,18 @@ def connect(run, pages, auto_open):
     if pages['A'].token == pages['B'].token:
         raise SystemExit('Both windows sent the same token: open them on the two different ports shown above.')
     for page, token in ((pages['A'], run.a), (pages['B'], run.b)):
-        page.device_id = key()
-        request(NOTIFICATIONS, 'PUT', f'/v1/notification-devices/{page.device_id}',
-                {'token': page.token, 'platform': 'web', 'packageId': PACKAGE}, token, key())
+        # Notification routes a pet's push to the devices of that pet's package, so the window is registered in
+        # every package its player is in; it still gets each push once (one push per token).
+        for package in run.packages[page.role]:
+            device_id = key()
+            request(NOTIFICATIONS, 'PUT', f'/v1/notification-devices/{device_id}',
+                    {'token': page.token, 'platform': 'web', 'packageId': package}, token, key())
+            page.device_ids.add(device_id)
         page.registered = True
         if page.role not in shown:
             print(f'  ✓ Player {page.role} window connected')
-    print('  ✓ both windows registered as their player\'s device')
+        print(f"  ✓ Player {page.role} window registered for " +
+              ' and '.join(run.labels[package] for package in run.packages[page.role]))
 
 
 def main():
@@ -337,6 +365,8 @@ def main():
                         help='run only these steps (raid also runs guild, battle also runs challenge)')
     parser.add_argument('--no-browser', action='store_true', help='do not open the windows (open the URLs yourself)')
     parser.add_argument('--yes', action='store_true', help='run every step without waiting for Enter')
+    parser.add_argument('--two-packages', action='store_true',
+                        help='put Player A and Player B in two new packages, so each window shows its own package')
     parser.add_argument('--ports', nargs=2, type=int, metavar=('A', 'B'), default=[PORTS['A'], PORTS['B']],
                         help='page ports for Player A and B (default 5173 5174)')
     args = parser.parse_args()
@@ -350,7 +380,9 @@ def main():
     print('Firebase push demo')
     config = preflight()
     print('Creating Player A and Player B…', flush=True)
-    run, names = setup(chosen)
+    run, names = setup(chosen, args.two_packages)
+    if args.two_packages:
+        print('  Player A is in package A, Player B in package B (two new active packages).')
     pages = {role: PlayerPage(role, names[role], config) for role in ('A', 'B')}
     connect(run, pages, not args.no_browser)
 
@@ -383,7 +415,7 @@ def main():
                     continue
                 break
             new, missing = collect(run, seen, step['expect'])
-            ok = report(step, new, missing, since, {p: pages[p].device_id for p in pages})
+            ok = report(step, new, missing, since, {p: pages[p].device_ids for p in pages}, run.labels)
             for player in new:
                 received[player] |= {n['type'] for n in new[player]}
             done.add(step['key'])
