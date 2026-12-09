@@ -114,9 +114,19 @@ def main():
                           'second package enrollment did not provision a second pet') for t in (a, b)]
     print('PASS: second package enrollment provisioned battle loadouts', flush=True)
 
+    def enrolled():
+        # Every page: a lab that has run the smoke tests before holds more players than one page.
+        users, cursor = set(), None
+        while True:
+            page = request(REGISTRY, 'GET', f'/v1/packages/{PACKAGE}/users?limit=100' + (f'&cursor={cursor}' if cursor else ''),
+                           token=admin)
+            users |= {i['userId'] for i in page['items']}
+            cursor = page.get('nextCursor')
+            if not cursor:
+                return users
+
     def projection():
-        eventually(lambda: request(REGISTRY, 'GET', f'/v1/packages/{PACKAGE}/users?limit=100', token=admin),
-                   lambda x: {alice, bob} <= {i['userId'] for i in x['items']}, 'enrollments missing from Registry')
+        eventually(enrolled, lambda users: {alice, bob} <= users, 'enrollments missing from Registry')
     check('enrollment projection through the Message Broker', projection)
 
     config = request(REGISTRY, 'GET', f'/v1/packages/{PACKAGE}/configurations/1')
