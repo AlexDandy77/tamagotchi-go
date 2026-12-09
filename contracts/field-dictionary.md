@@ -1095,6 +1095,7 @@ Payload for battle.finished.v1
 battleId: ID
 winnerId: ID
 loserId: ID
+recipientPackages?: map<(ID)[]>
 ```
 
 #### PetUsedV1Data
@@ -1105,6 +1106,7 @@ Payload for pet.used.v1
 activityId: ID
 petIds: (ID)[]
 ownerIds: (ID)[]
+recipientPackages?: map<(ID)[]>
 ```
 
 #### PetCapturedV1Data
@@ -1116,6 +1118,7 @@ battleId: ID
 petId: ID
 previousOwnerId: ID
 newOwnerId: ID
+recipientPackages?: map<(ID)[]>
 ```
 
 #### GuildInvitedV1Data
@@ -1149,6 +1152,7 @@ raidId: ID
 guildId: ID
 outcome: "won" / "failed" / "cancelled"
 recipientIds: (ID)[]
+recipientPackages?: map<(ID)[]>
 ```
 
 #### ChatAuthenticate

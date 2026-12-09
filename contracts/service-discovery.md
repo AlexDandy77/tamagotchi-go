@@ -13,7 +13,7 @@ Service Discovery takes the caller's service name from the certificate's DNS SAN
 | Step | Request | Rule |
 | --- | --- | --- |
 | Register | `PUT /v1/services/{service}/instances/{instanceId}` | Sent once the listeners are open. The caller's SAN must equal `{service}`. Body `{port, version, socketUrl?, grpcPort?, topics?}`; `socketUrl` is the public WebSocket origin of a service with negotiated sockets; `grpcPort` and `topics` are described under [Message Broker registration](#message-broker-registration). |
-| Renew | The same request every `heartbeatSeconds` (5) | The lease lasts `leaseSeconds` (15). An unknown instance is registered again, so a Service Discovery restart heals within one heartbeat. |
+| Renew | The same request every `heartbeatSeconds` (5) | The lease lasts `leaseSeconds` (15). An unknown instance is registered again, so a Service Discovery restart heals within one heartbeat. For `heartbeatSeconds` + the 2 s request timeout + 1 s (8 s by default) after its start, so a renewal that was in flight during the restart is counted, Service Discovery answers its pool lookups (`GET /v1/services`) with `503 NOT_READY`, so callers keep their cached pools instead of reading an empty registry. |
 | Deregister | `DELETE /v1/services/{service}/instances/{instanceId}` | Sent on graceful shutdown before the listeners close. Repeating it is harmless. |
 | Expire | none | An instance without a renewal for one lease is removed and reported. |
 
@@ -33,7 +33,7 @@ Socket negotiation picks the next usable instance's registered `socketUrl` of Gu
 
 ## Circuit breaker
 
-Every caller counts failures per destination: transport errors, timeouts and `5xx` answers. `4xx` answers are business outcomes and never count. Three failures within `3.5 × TASK_TIMEOUT_SECONDS` (17.5 seconds by default) trip the breaker, which logs `circuit opened` with the destination, the failure count and the window.
+Gateway and the Message Broker count failures per instance (services, per destination, as below): transport errors, timeouts and `5xx` answers. `4xx` answers are business outcomes and never count. A `503` with code `DEPENDENCY_UNAVAILABLE` or `TASK_LIMIT_REACHED` from the owner does not count against the instance either: the instance is healthy and reports an overload or a failed dependency of its own. Three failures within `3.5 × TASK_TIMEOUT_SECONDS` (17.5 seconds by default) trip the breaker, which logs `circuit opened` with the destination, the failure count and the window.
 
 - **Gateway** keys breakers by instance. A trip removes the instance from its pool at once and reports it with `POST /v1/services/{service}/instances/{instanceId}/eject`. Service Discovery quarantines the instance: it stays out of every pool until it passes three consecutive status probes, and never earlier than one window after the ejection. Heartbeats alone never return it.
 - **Services** call every dependency through Gateway, so they key breakers by destination name. While open, a call fails at once with the owner's existing dependency-unavailable error (`503 DEPENDENCY_UNAVAILABLE` on REST). After 5 seconds one trial call is let through; success closes the breaker and logs `circuit closed`.

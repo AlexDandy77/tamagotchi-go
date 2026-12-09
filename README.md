@@ -127,7 +127,7 @@ User Management and Battle expose read-only warehouse views, use the shared cach
 
 ## Communication contract
 
-Contract version **1.7.0** (Lab 5 adds the cache, replication, saga and warehouse contracts below, and the raid join's two-phase commit). All eight services implement their portions.
+Contract version **1.8.0** (Lab 5 adds the cache, replication, saga and warehouse contracts below, and the raid join's two-phase commit). All eight services implement their portions.
 
 - [`contracts/openapi.yaml`](contracts/openapi.yaml): every HTTP path, parameter, body, response and caller restriction (OpenAPI 3.1).
 - [`contracts/events.schema.json`](contracts/events.schema.json): the ten event envelopes and payloads (JSON Schema).
@@ -390,6 +390,8 @@ Every message carries the `EventEnvelope` fields (`eventId`, `type`, `schemaVers
 | `raid.finished.v1` | monster-raid | notification | `RaidFinishedV1Data` |
 
 Notification derives recipients from the payload: the recipient of a friend or guild request, the opponent of a battle request, both players of a finished battle, both users of an encounter, the owners involved in a pet use or capture, and the member snapshot of a raid. Clients never publish events or choose recipients.
+
+**Per-package push routing.** The payloads of `battle.finished.v1`, `pet.used.v1`, `pet.captured.v1` and `raid.finished.v1` may carry `recipientPackages`, a map from a recipient's user ID to the non-empty list of package IDs of that user's pets in the event. For a recipient with an entry, Notification pushes only to that user's devices whose `package_id` is in the list; for a recipient with no entry it pushes to all of the user's devices (user-level events such as friend requests, guild invitations, encounters, battle requests and raid started never carry it). A producer omits users, or the whole field, when it does not know the packages. The inbox stays one list per user, and Notification accepts the field on every topic and never rejects an event because it is present or absent.
 
 ```json
 {

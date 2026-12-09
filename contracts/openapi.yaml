@@ -1,7 +1,7 @@
 openapi: 3.1.1
 info:
   title: Tamagotchi Go communication contract
-  version: 1.7.0
+  version: 1.8.0
   description: Business API contract. Paths are relative to the owning service. Gateway transport and
     staged migration are defined in gateway.md; endpoint bodies and ownership are unchanged.
 tags:
@@ -6903,6 +6903,17 @@ components:
           $ref: '#/components/schemas/ID'
         loserId:
           $ref: '#/components/schemas/ID'
+        recipientPackages:
+          description: 'Optional per-recipient routing: the packages of that user''s pets in this event. Notification pushes only to the recipient''s devices of those packages; a recipient with no entry gets every device.'
+          type: object
+          propertyNames:
+            $ref: '#/components/schemas/ID'
+          additionalProperties:
+            type: array
+            items:
+              $ref: '#/components/schemas/ID'
+            minItems: 1
+            uniqueItems: true
       required:
       - battleId
       - winnerId
@@ -6925,6 +6936,17 @@ components:
             $ref: '#/components/schemas/ID'
           minItems: 1
           uniqueItems: true
+        recipientPackages:
+          description: 'Optional per-recipient routing: the packages of that user''s pets in this event. Notification pushes only to the recipient''s devices of those packages; a recipient with no entry gets every device.'
+          type: object
+          propertyNames:
+            $ref: '#/components/schemas/ID'
+          additionalProperties:
+            type: array
+            items:
+              $ref: '#/components/schemas/ID'
+            minItems: 1
+            uniqueItems: true
       required:
       - activityId
       - petIds
@@ -6942,6 +6964,17 @@ components:
           $ref: '#/components/schemas/ID'
         newOwnerId:
           $ref: '#/components/schemas/ID'
+        recipientPackages:
+          description: 'Optional per-recipient routing: the packages of that user''s pets in this event. Notification pushes only to the recipient''s devices of those packages; a recipient with no entry gets every device.'
+          type: object
+          propertyNames:
+            $ref: '#/components/schemas/ID'
+          additionalProperties:
+            type: array
+            items:
+              $ref: '#/components/schemas/ID'
+            minItems: 1
+            uniqueItems: true
       required:
       - battleId
       - petId
@@ -7006,6 +7039,17 @@ components:
           items:
             $ref: '#/components/schemas/ID'
           uniqueItems: true
+        recipientPackages:
+          description: 'Optional per-recipient routing: the packages of that user''s pets in this event. Notification pushes only to the recipient''s devices of those packages; a recipient with no entry gets every device.'
+          type: object
+          propertyNames:
+            $ref: '#/components/schemas/ID'
+          additionalProperties:
+            type: array
+            items:
+              $ref: '#/components/schemas/ID'
+            minItems: 1
+            uniqueItems: true
       required:
       - raidId
       - guildId
