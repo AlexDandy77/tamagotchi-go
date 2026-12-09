@@ -56,6 +56,17 @@ def internal(method, path, body, host='monster-raid'):
     payload = '' if body is None else json.dumps(body)
     return json.loads(output('package-registry', 'node', '-', method, path, payload, host, stdin=INTERNAL_CALL.encode()))
 
+def guild_raids(token, guild):
+    """Every raid of the guild, by ID, following nextCursor: each smoke run on an older lab adds a raid,
+    so the seeded ones end up past the first page."""
+    raids, cursor = {}, None
+    while True:
+        page = request(RAIDS, 'GET', f'/v1/raids?guildId={guild}' + (f'&cursor={cursor}' if cursor else ''), token=token)
+        raids.update({r['id']: r for r in page['items']})
+        cursor = page.get('nextCursor')
+        if not cursor:
+            return raids
+
 def primary_pet(token):
     # Tamagotchi provisions the starter from the enrollment event, so it can lag a fresh start.
     for _ in range(20):
@@ -113,7 +124,7 @@ def main():
 
     # The seeded raids, listed through real Guild membership. The practice raid is active only for
     # a while after seeding; a new raid from a fresh schedule stands in on an older lab.
-    raids = {r['id']: r for r in request(RAIDS, 'GET', '/v1/raids?guildId=' + NIGHT_OWLS, token=a)['items']}
+    raids = guild_raids(a, NIGHT_OWLS)
     assert raids.get(FIXTURE, {}).get('status') == 'won', 'The seeded won raid is missing'
     request(RAIDS, 'GET', f'/v1/raids?guildId={uuid.uuid4()}', token=a, expected=403)
     if raids.get(PRACTICE, {}).get('status') == 'active':
