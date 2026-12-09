@@ -89,7 +89,7 @@ Every client places keys with the same algorithm. Test vectors: [cache-ring-vect
 
 **Why 160 virtual nodes.** With one point per node, the arcs between points are very uneven. With 160 per node, the 30,000 benchmark keys in the vectors file split 35 % / 32 % / 33 %. When `cache-2` is unavailable, exactly its own 9,668 keys move, and none of the others.
 
-Each owner implements the ring in its language: about 40 lines, plus a test that loads `cache-ring-vectors.json` and checks every `node` and `nodeWhenCache2Down`. Reference implementations for Go and TypeScript ship in the Message Broker repository's client kit (`clients/go/cache`, `clients/ts/cache`), next to the Lab 4 broker clients, and can be copied as they are.
+Each owner implements the ring in its language: about 40 lines, plus a test that loads `cache-ring-vectors.json` and checks every `node` and `nodeWhenCache2Down`.
 
 ## Consistent hashing compared with Redis Cluster
 

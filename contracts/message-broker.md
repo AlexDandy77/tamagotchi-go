@@ -206,7 +206,7 @@ Routes are in [message-broker.openapi.yaml](message-broker.openapi.yaml). Admin 
 | `BROKER_ADMIN_USER_IDS` | empty | Comma-separated player UUIDs authorized to inspect admin routes |
 | `LOKI_URL` | empty | Log source for `GET /v1/logs`; the route answers `503 DEPENDENCY_UNAVAILABLE` when empty |
 
-## What each owner must change
+## What each owner must change (Lab 4, done)
 
 1. **Events.** Replace the Kafka producer and consumer with the broker client: `Publish` from the outbox; `Fetch`, process, `Ack`; `Nack` with `permanent: true` for invalid events instead of publishing to `.dlq`. Same topics, envelopes and inbox. Set `BROKER_URL`; drop `KAFKA_*`.
 2. **Registration.** Add `grpcPort` if the service serves internal routes, and `topics` if it consumes events.

@@ -1,4 +1,4 @@
-# Game rules for contract version 1.1.0
+# Game rules (since contract version 1.1.0)
 
 These are team design decisions used by [openapi.yaml](openapi.yaml) and the README; the numerical values are not prescribed by the lab brief. Changing a value here is a contract change and follows the versioning rules in the README.
 
