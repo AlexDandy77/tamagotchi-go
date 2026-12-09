@@ -58,7 +58,7 @@ python3 scripts/smoke_discovery.py
 python3 scripts/smoke_live.py
 ```
 
-`setup` generates missing credentials and certificates. `up` checks and pulls every service repository's `latest` image before changing containers, then provisions databases, migrates, seeds and starts the deployment. The Battle and Tamagotchi collections obtain a second starter through enrollment in another configured active package; Tamagotchi uses it to exercise changing the primary pet. Battle also selects an owned primary if capture cleared it, and each player needs at least 10 available global coins earned through raids. Combat changes pet ownership; seeding does not reset it. Failed pulls stop startup; stale cached images are not a fallback. Direct `docker compose up` also checks image updates. `down` retains all data.
+`setup` generates missing credentials and certificates. `up` pulls the `latest` image of every service repository, Gateway, Service Discovery and the Message Broker before changing containers (the databases, cache and monitoring images are pulled only when they are not cached), checks that no TLS certificate expires within 30 days (it replaces the bundle and recreates the containers that use it), then provisions databases, migrates, seeds and starts the deployment. The Battle and Tamagotchi collections obtain a second starter through enrollment in another configured active package; Tamagotchi uses it to exercise changing the primary pet. Battle also selects an owned primary if capture cleared it, and each player needs at least 10 available global coins earned through raids. Combat changes pet ownership; seeding does not reset it. Failed pulls stop startup; stale cached images are not a fallback, unless you ask for it: `python3 scripts/lab.py up --offline` pulls nothing and starts from the images already cached (for a plane, a flaky network or a Docker Hub rate limit). Direct `docker compose up` also checks image updates. `down` retains all data. If `up` fails because Gateway is unhealthy, it prints which owners Gateway's `/readyz` reports as not ready.
 
 All client REST URLs are `http://localhost:8080/services/{service}/{original-path}`. Migrated services call `message-broker:50051` over gRPC with their certificates. Unmigrated destinations retain the explicit Gateway path during the transition. Gateway verifies tokens, removes Authorization and sends a signed identity; each destination checks permissions. Only Gateway exposes REST. Guild ports 8087 to 8089 and Monster Raid ports 8084 to 8086, one per replica, are reserved for negotiated direct WebSockets; their implementations must reject direct business REST. Databases remain direct. Registration, heartbeats and Gateway's pool reads go directly to `https://service-discovery:8443`: Gateway reads its routes from Service Discovery, so this control plane cannot pass through it.
 
@@ -77,9 +77,9 @@ Gateway has independent client/service task budgets. [Socket tickets](contracts/
 
 The Tamagotchi Postman collection covers player routes only. Internal routes require service mTLS and are not included in that collection; the optional [Postman mTLS port override](compose.postman.internal.yaml) can still be used for separate manual checks. These ports all reach Gateway and select different caller certificates.
 
-Lab 3 runs Service Discovery and three replicas of every business service: User Management, Battle, Guild, Package Registry, Map, Monster Raid, Tamagotchi and Notification. User Management, Battle, Guild and Package Registry require their Lab 3 releases before using this deployment. The broker selects migrated service replicas by load, applies circuit breakers and returns `X-Served-By`; Gateway retains round-robin routing for unmigrated destinations. `DISCOVERY_MANAGED_SERVICES` lists all eight owners: an empty healthy pool returns `503`, without static DNS fallback.
+Lab 3 runs Service Discovery and three replicas of every business service: User Management, Battle, Guild, Package Registry, Map, Monster Raid, Tamagotchi and Notification. The broker selects migrated service replicas by load, applies circuit breakers and returns `X-Served-By`; Gateway retains round-robin routing for unmigrated destinations. `DISCOVERY_MANAGED_SERVICES` lists all eight owners: an empty healthy pool returns `503`, without static DNS fallback.
 
-Discovery polls `/status` and reports critical load, unhealthy/ejected instances, expired leases and recovery. Configure `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` only in local `.env` for real developer messages; otherwise alerts are log-only. See the [Telegram setup](https://github.com/AlexDandy77/pad-team-8-service-discovery#telegram-alerts). Existing setups need `setup` to add the Discovery certificate, then recreate all containers so they share the new CA; database volumes remain intact.
+Discovery polls `/status` and reports critical load, unhealthy/ejected instances, expired leases and recovery. Configure `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` only in local `.env` for real developer messages; otherwise alerts are log-only. The alert settings are in the [Service Discovery contract](contracts/service-discovery.md). A replaced certificate bundle reaches the containers at the next `up`, which recreates them; database volumes remain intact.
 
 `check_lab3.py` audits registration and replicas. `smoke_discovery.py` checks all eight pools, balancing, raid and guild chat sockets on every replica, and a chat message between members connected to different Guild replicas. Optional `--disruptive`, `--all-replicas-down user-management` and `--restart-discovery` demonstrate removal and recovery, restoring affected containers afterwards. `smoke_replica_state.py` checks shared authentication and idempotency across User Management replicas. `smoke_live.py --leader-failover` stops the active Battle worker leader during combat, proves another replica takes over and settles the battle, then restores the stopped container. `load_discovery.py --service user-management` checks a critical-load alert followed by recovery.
 
@@ -87,11 +87,56 @@ The manual **Published runtime validation** workflow starts only public images, 
 
 `check_lab2.py` checks Compose routing, task-limit settings and image policy without private source access. Passing it does not prove service implementations work: run the smoke checks against compatible releases. See [remaining owner work](ARCHITECTURE.md#integration-checks). `REGISTRY_ADMIN_USER_IDS` is the single global admin list: User Management turns those accounts into the `admin` role (in `/v1/users/me` and the `roles` claim of their access tokens), and Package Registry and the Message Broker accept it. Local setup fills an empty list with seeded Alice's ID and preserves explicit settings. Each destination has one base URL: `REGISTRY_URL`, `TAMAGOTCHI_URL`, `USER_MANAGEMENT_URL`, `GUILD_URL` or `MONSTER_RAID_URL`. Services append public or internal endpoint paths; authentication keys come from the User Management base plus `/.well-known/jwks.json`. Owners must update their configuration readers to these names; Compose no longer supplies the old aliases. There is no bearer-forwarding or direct REST fallback.
 
+### Frontend quick start
+
+A browser app on a dev server (Vite, webpack, Angular CLI) needs only Gateway at `http://localhost:8080`.
+
+1. Start the lab (`python3 scripts/lab.py setup`, then `up`). `.env.example` sets `APP_ENV=development`, which `setup` also adds to an older `.env`; set `APP_ENV=production` to turn it off. The lab's `.env` therefore runs with `APP_ENV=development` (12 h tokens, refresh reuse, localhost CORS), while the code default when `APP_ENV` is unset is `production` (900 s tokens, single-use refresh, no CORS). In development mode access tokens last 12 hours instead of 900 seconds, a refresh token may be presented twice within 30 seconds (two tabs refreshing together both stay logged in), and Gateway answers CORS for every `http://localhost:<port>` and `http://127.0.0.1:<port>` origin. In production no CORS headers are sent unless `CORS_ORIGINS` lists exact origins.
+2. Either call Gateway directly from the page, or proxy through the dev server so the browser sees one origin. A Vite example:
+
+   ```js
+   // vite.config.js
+   export default {
+     server: { proxy: { '/api': { target: 'http://localhost:8080', changeOrigin: true, rewrite: (path) => path.replace(/^\/api/, '') } } },
+   };
+   ```
+
+3. Log in, keep `accessToken`, and send it as a bearer token on every other call:
+
+   ```js
+   const login = await fetch('/api/services/user-management/v1/auth/login', {
+     method: 'POST',
+     headers: { 'Content-Type': 'application/json' },
+     body: JSON.stringify({ email: 'alice@demo.invalid', password: '<SEED_PASSWORD from .env>' }),
+   });
+   const { accessToken, refreshToken } = await login.json();
+   const pets = await fetch('/api/services/tamagotchi/v1/pets', { headers: { Authorization: `Bearer ${accessToken}` } });
+   ```
+
+   Mutations also need an `Idempotency-Key` header. Refresh with `POST /v1/auth/refresh` before the token expires. Gateway exposes `X-Cache`, `X-Cache-Node`, `X-Served-By` and `X-Request-Id` to scripts in development mode.
+
+### Light profile
+
+The default deployment runs 44 containers and needs a large VM. For a small laptop, `python3 scripts/lab.py up --light` adds [compose.light.yaml](compose.light.yaml): one replica of each business service, no monitoring (Prometheus, Loki, Alloy, Grafana) and no analytics (warehouse, ETL), and a 0.25 GB WiredTiger cache per MongoDB member. The three Patroni nodes, etcd, HAProxy, the three Valkey nodes and the three Mongo members stay, so failover and the cache ring still work.
+
+| | Containers |
+| --- | --- |
+| Default (`up`) | 44: 11 data stores, Gateway, Service Discovery, Message Broker, 24 service replicas (8 services x 3), 4 monitoring, warehouse and ETL |
+| Light (`up --light`) | 22: 11 data stores, Gateway, Service Discovery, Message Broker, 8 services |
+
+Bring a stack back with `COMPOSE_PROFILES=monitoring,analytics python3 scripts/lab.py up --light`. Pass `--light` to `down` and `status` too. `check_lab2.py` to `check_lab5.py` and the graded deployment are for the default. These need the full deployment and do not apply to the light profile: `check_lab3.py`, `smoke_discovery.py`, `smoke_replica_state.py`, `smoke_live.py --leader-failover`, and `demo_lab5.py` grades 4 and 8. Going back with a plain `up` starts the replicas again.
+
+### Reset
+
+- **Restart, keep everything:** `python3 scripts/lab.py down`, then `up`. `down` retains all data.
+- **Start from nothing:** `docker compose down -v --remove-orphans`, delete `.env` and `.secrets`, then `python3 scripts/lab.py setup` and `up`. The `-v` removes the data volumes (databases, Mongo, broker queues, monitoring, warehouse).
+- **Never delete only `.env`:** the generated database passwords live in both `.env` and the existing volumes, so a new `.env` against old volumes fails to log in. Delete both or neither. Deleting only `.secrets/tls` is safe: `up` regenerates the certificates and recreates the containers.
+
 ## Broker migration
 
 Gateway authenticates players and sends migrated destinations to the Message Broker. The broker routes requests, balances by load, retries safe calls, and delivers durable topic events. See [ARCHITECTURE.md](ARCHITECTURE.md) and [the broker contract](contracts/message-broker.md).
 
-- Broker-ready owners in this deployment: all eight, User Management, Battle, Guild, Package Registry, Map, Monster Raid, Tamagotchi and Notification. Publish their merged `4.x.y` images before starting this configuration. Open PR commits are not release images.
+- Broker-ready owners in this deployment: all eight, User Management, Battle, Guild, Package Registry, Map, Monster Raid, Tamagotchi and Notification. Their released `5.x.y` images are the ones this configuration starts; open PR commits are not release images.
 - `BROKER_SERVICES` selects Gateway destinations; `BROKER_DESTINATIONS` selects outgoing service calls. Both default to empty, which means every owner. Every producer and consumer uses the broker's event bus, so the deployment no longer runs Kafka; `check_lab4.py` fails if a Kafka service or a `KAFKA_*` setting returns.
 - Empty lists select the final all-broker mode, the default now that every owner has migrated: Gateway rejects service callers and removes internal routes. `python3 scripts/lab.py setup` upgrades `.env` files that still hold the previous full lists; custom lists are kept.
 - Grafana: `http://localhost:3000`; Prometheus: `http://localhost:9090`. Alloy ships container logs to Loki. The broker's admin collection lists topics, queues, dead letters and downloads logs through Gateway.
@@ -127,7 +172,7 @@ User Management and Battle expose read-only warehouse views, use the shared cach
 
 ## Communication contract
 
-Contract version **1.8.0** (Lab 5 adds the cache, replication, saga and warehouse contracts below, and the raid join's two-phase commit). All eight services implement their portions.
+Contract version **1.8.0** (Lab 5 adds the cache, replication, saga and warehouse contracts below, and the raid join's two-phase commit; 1.8.0 itself adds the optional `recipientPackages` routing field on `battle.finished.v1`, `pet.used.v1`, `pet.captured.v1` and `raid.finished.v1`, the `expiresIn` range of 60 to 86400 seconds for `APP_ENV=development`, and the rule that a `503 TASK_LIMIT_REACHED` or `DEPENDENCY_UNAVAILABLE` from an owner is not counted by circuit breakers). All eight services implement their portions.
 
 - [`contracts/openapi.yaml`](contracts/openapi.yaml): every HTTP path, parameter, body, response and caller restriction (OpenAPI 3.1).
 - [`contracts/events.schema.json`](contracts/events.schema.json): the ten event envelopes and payloads (JSON Schema).

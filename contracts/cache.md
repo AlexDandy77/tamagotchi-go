@@ -2,15 +2,15 @@
 
 Lab 5 adds a shared, sharded cache for frequently read data and for authentication data. Each owner caches **its own** reads and invalidates them on **its own** writes. The cache is spread over three nodes with **consistent hashing**, so losing a node only empties that node's share of the keys.
 
-Status: **proposed** (Lab 5).
+Status: **in use** (Lab 5).
 
 ## Nodes
 
 | Node | Address | Image |
 | --- | --- | --- |
-| `cache-1` | `cache-1:6379` | `valkey/valkey:8` |
-| `cache-2` | `cache-2:6379` | `valkey/valkey:8` |
-| `cache-3` | `cache-3:6379` | `valkey/valkey:8` |
+| `cache-1` | `cache-1:6379` | `valkey/valkey:8.1.3` |
+| `cache-2` | `cache-2:6379` | `valkey/valkey:8.1.3` |
+| `cache-3` | `cache-3:6379` | `valkey/valkey:8.1.3` |
 
 - The nodes are **independent**: no Valkey replication or cluster mode. Sharding is done by the clients (see [the ring](#consistent-hash-ring)).
 - No persistence (`--save "" --appendonly no`) and `maxmemory 128mb` with `allkeys-lru` eviction. The cache only holds copies, so a restart just empties it.
