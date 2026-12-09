@@ -33,17 +33,17 @@ Requires Docker Compose v2 and Python 3. Published images run without access to 
 
 | Service | Docker Hub image | Released | REST access |
 | --- | --- | --- | --- |
-| Gateway | `alexdandy77/pad-team-8-gateway:latest` | `5.0.2` | `http://localhost:8080` |
-| Service Discovery | `alexdandy77/pad-team-8-service-discovery:latest` | `4.0.1` | None; instances and Gateway call it over mTLS inside Compose |
-| Message Broker | `arturtugui/pad-team-8-message-broker:latest` | `5.0.2` | Gateway `/services/message-broker` for the admin routes (demo admins only); services call it over gRPC at `message-broker:50051` |
-| User Management | `alexdandy77/pad-team-8-user-management:latest` | `5.0.2` | Gateway `/services/user-management`; three replicas |
-| Battle | `alexdandy77/pad-team-8-battle:latest` | `5.0.2` | Gateway `/services/battle`; three replicas |
-| Map | `ralex225/pad-team-8-map:latest` | `5.0.2` | Gateway `/services/map`; three replicas |
-| Monster Raid | `ralex225/pad-team-8-monster-raid:latest` | `5.0.5` | Gateway `/services/monster-raid`; three replicas with negotiated live sockets on 8084, 8085 and 8086 |
-| Guild | `xnikug/pad-team-8-guild:latest` | `5.0.1` | Gateway `/services/guild`; three replicas with negotiated chat sockets on 8087, 8088 and 8089 |
-| Package Registry | `xnikug/pad-team-8-package-registry:latest` | `5.0.1` | Gateway `/services/package-registry`; three replicas |
-| Tamagotchi | `arturtugui/pad-team-8-tamagotchi:latest` | `5.0.3` | Gateway `/services/tamagotchi`; three replicas |
-| Notification | `arturtugui/pad-team-8-notification:latest` | `5.0.2` | Gateway `/services/notification`; three replicas |
+| Gateway | `alexdandy77/pad-team-8-gateway:latest` | `5.0.3` | `http://localhost:8080` |
+| Service Discovery | `alexdandy77/pad-team-8-service-discovery:latest` | `4.0.2` | None; instances and Gateway call it over mTLS inside Compose |
+| Message Broker | `arturtugui/pad-team-8-message-broker:latest` | `5.0.3` | Gateway `/services/message-broker` for the admin routes (demo admins only); services call it over gRPC at `message-broker:50051` |
+| User Management | `alexdandy77/pad-team-8-user-management:latest` | `5.0.3` | Gateway `/services/user-management`; three replicas |
+| Battle | `alexdandy77/pad-team-8-battle:latest` | `5.0.3` | Gateway `/services/battle`; three replicas |
+| Map | `ralex225/pad-team-8-map:latest` | `5.0.3` | Gateway `/services/map`; three replicas |
+| Monster Raid | `ralex225/pad-team-8-monster-raid:latest` | `5.0.6` | Gateway `/services/monster-raid`; three replicas with negotiated live sockets on 8084, 8085 and 8086 |
+| Guild | `xnikug/pad-team-8-guild:latest` | `5.0.2` | Gateway `/services/guild`; three replicas with negotiated chat sockets on 8087, 8088 and 8089 |
+| Package Registry | `xnikug/pad-team-8-package-registry:latest` | `5.0.2` | Gateway `/services/package-registry`; three replicas |
+| Tamagotchi | `arturtugui/pad-team-8-tamagotchi:latest` | `5.0.4` | Gateway `/services/tamagotchi`; three replicas |
+| Notification | `arturtugui/pad-team-8-notification:latest` | `5.0.3` | Gateway `/services/notification`; three replicas |
 
 The published deployment passes the shared live workflow through Gateway, including registration, package enrollment, starter provisioning, care rewards, notifications, guild membership, raids and a complete Battle settlement. All services use the single destination URL settings below. Notification logs its pushes by default; with `FCM_MODE=live` in `.env` and the Firebase service-account key in `.secrets/fcm/` it sends them through Firebase Cloud Messaging, and `scripts/demo_firebase.py` walks through every notification type arriving in two players' browser windows (setup at the top of that script). Pushes follow packages: a push about a pet goes to the devices registered for that pet's package, and a message to the user (friend request, guild invitation, battle request, encounter, raid start) goes to all of the user's devices. `scripts/demo_firebase.py --two-packages` puts the two players in two new packages, so each window shows its own package; `scripts/demo_packages.py` shows the same with the default `FCM_MODE=mock`, from Notification's push log, without Firebase.
 
