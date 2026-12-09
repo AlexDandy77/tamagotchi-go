@@ -4902,7 +4902,7 @@ components:
       required:
       - refreshToken
     Session:
-      description: Access token lifetime 900 seconds. Store refresh tokens securely; never publish in events.
+      description: Access token lifetime in seconds is expiresIn, 900 in production and 43200 (12 h) with APP_ENV=development; ACCESS_TOKEN_TTL_SECONDS may set 60 to 86400. Store refresh tokens securely; never publish in events.
       type: object
       additionalProperties: false
       properties:
@@ -4916,8 +4916,8 @@ components:
           - Bearer
         expiresIn:
           type: integer
-          minimum: 900
-          maximum: 900
+          minimum: 60
+          maximum: 86400
         user:
           $ref: '#/components/schemas/User'
       required:

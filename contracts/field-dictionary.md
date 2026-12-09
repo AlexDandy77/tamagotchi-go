@@ -144,7 +144,7 @@ refreshToken: string
 
 #### Session
 
-Access token lifetime 900 seconds. Store refresh tokens securely; never publish in events.
+Access token lifetime 900 seconds in production, and 12 hours (43200 seconds) with `APP_ENV=development`; `expiresIn` always equals the effective lifetime. Store refresh tokens securely; never publish in events.
 
 ```text
 accessToken: string
