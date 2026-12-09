@@ -34,7 +34,7 @@ Requires Docker Compose v2 and Python 3. Published images run without access to 
 | Service | Docker Hub image | Released | REST access |
 | --- | --- | --- | --- |
 | Gateway | `alexdandy77/pad-team-8-gateway:latest` | `5.0.3` | `http://localhost:8080` |
-| Service Discovery | `alexdandy77/pad-team-8-service-discovery:latest` | `4.0.2` | None; instances and Gateway call it over mTLS inside Compose |
+| Service Discovery | `alexdandy77/pad-team-8-service-discovery:latest` | `5.0.0` | None; instances and Gateway call it over mTLS inside Compose |
 | Message Broker | `arturtugui/pad-team-8-message-broker:latest` | `5.0.3` | Gateway `/services/message-broker` for the admin routes (demo admins only); services call it over gRPC at `message-broker:50051` |
 | User Management | `alexdandy77/pad-team-8-user-management:latest` | `5.0.3` | Gateway `/services/user-management`; three replicas |
 | Battle | `alexdandy77/pad-team-8-battle:latest` | `5.0.3` | Gateway `/services/battle`; three replicas |
@@ -501,7 +501,7 @@ Gateway and Service Discovery require two approvals. User Management, Battle, Gu
 
 - **Rebase and merge** focused PRs to keep a linear history.
 - **Squash and merge** PRs with many commits or fix-up commits; use a Conventional Commit title.
-- Service workflows publish validated merges to `main` as `MAJOR.MINOR.PATCH` and `latest`, and create the matching immutable Git tag. The major version is the lab: `2` for Lab 2 releases, `3` from Lab 3, `4` for broker-ready releases and `5` for Lab 5 releases (Service Discovery had no Lab 5 release and stays on `4.x`). Image tags identify successive releases of this project. There is no separate integration or release branch.
+- Service workflows publish validated merges to `main` as `MAJOR.MINOR.PATCH` and `latest`, and create the matching immutable Git tag. The major version is the lab: `2` for Lab 2 releases, `3` from Lab 3, `4` for broker-ready releases and `5` for Lab 5 releases (every service is on `5.x`). Image tags identify successive releases of this project. There is no separate integration or release branch.
 
 ### Branch naming
 
