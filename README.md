@@ -642,6 +642,15 @@ These apply to every service in both languages; reviewers request changes for an
 | Premature abstraction | No generic frameworks or extra layers before a second concrete use exists. |
 | Trusting client-supplied outcomes | The server computes damage, rewards, XP and distances; never accept them from a request. |
 
+### Lab Extra: handling bug reports
+
+Offenders open issues with the **Bug report (Lab Extra)** form ([testing guide](#testing-this-system-lab-extra-bug-bounty)). Labels: `bug`, `bounty`, `needs-repro`, `fix-released`, `validated`, and `service: <name>` for each of the 11 services (`service: gateway`, `service: service-discovery`, `service: message-broker`, `service: user-management`, `service: battle`, `service: map`, `service: monster-raid`, `service: guild`, `service: package-registry`, `service: tamagotchi`, `service: notification`).
+
+1. **Triage within a day.** Add the `service: <name>` label, add `needs-repro` if the bug cannot be reproduced yet, and assign the owner: User Management, Battle, Gateway and Service Discovery to Alexei ([AlexDandy77](https://github.com/AlexDandy77)); Tamagotchi, Notification and Message Broker to Artur ([arturtugui](https://github.com/arturtugui)); Guild and Package Registry to Nicolae ([xnikug](https://github.com/xnikug)); Map and Monster Raid to Alexandru ([AlexandruRudoi](https://github.com/AlexandruRudoi)).
+2. **Fix in the owning repository.** The fix goes through the usual PR in the service repository; its merge publishes the image `X.Y.Z`.
+3. **Release.** Comment the fixed version on the ticket and add `fix-released`. The offender retests with the new image, through an `.env` override or the next pin, and closes the ticket (`validated`).
+4. **Pin.** After validation, bump the service's pin in `compose.yaml` and its **Released** column in the [table](#run-locally) on `main`. One PR may batch several pin bumps.
+
 ### Versioning
 
 Releases use Semantic Versioning, tagged on `main` as `vMAJOR.MINOR.PATCH`: breaking public contract change is major, compatible feature is minor, compatible fix is patch. Tags never move. Each lab reserves its major version (`2` to `5`; see [Contribution workflow](#contribution-workflow)) and service workflows increment patch versions on validated merges; do not create competing manual release tags. The HTTP contract's `info.version` tracks the contract itself; `/v1` changes only for breaking HTTP interfaces, and event types get a new suffix for incompatible payloads. Update contract, README and examples together whenever an interface changes.
