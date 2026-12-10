@@ -9,7 +9,7 @@ import json
 import subprocess
 import sys
 from urllib.parse import urlsplit
-from lab import SERVICES
+from lab import SERVICES, is_pinned
 
 # Destinations whose live sockets validate the Gateway's socket tickets. Each must require
 # tickets exactly when the Gateway issues them: either mismatch leaves its clients unable to
@@ -31,8 +31,8 @@ def service_failures(label, name, service, upstreams, ready, gateway_tickets):
     the messages (a replica such as monster-raid-2 follows monster-raid's rules)."""
     failures = []
     env = service.get('environment', {})
-    if not service.get('image', '').endswith(':latest'):
-        failures.append(f'{label}: image does not use latest')
+    if not is_pinned(service.get('image')):
+        failures.append(f'{label}: image is not pinned to a MAJOR.MINOR.PATCH tag')
     if service.get('pull_policy') != 'always':
         failures.append(f'{label}: startup does not refresh its image')
     for key in ('TASK_TIMEOUT_SECONDS', 'MAX_CONCURRENT_TASKS'):
@@ -79,8 +79,8 @@ def audit(config):
             continue
         env = service.get('environment', {})
         if name == 'gateway':
-            if not service.get('image', '').endswith(':latest'):
-                failures.append(f'{name}: image does not use latest')
+            if not is_pinned(service.get('image')):
+                failures.append(f'{name}: image is not pinned to a MAJOR.MINOR.PATCH tag')
             if service.get('pull_policy') != 'always':
                 failures.append(f'{name}: startup does not refresh its image')
             for key in ('TASK_TIMEOUT_SECONDS', 'MAX_CONCURRENT_TASKS'):
@@ -111,7 +111,7 @@ def main():
         print('FAIL:', failure)
     if failures:
         sys.exit(f'{len(failures)} deployment gaps remain. Service code, release CI and live workflows also require verification.')
-    print('Compose routing, task-limit settings and image-refresh policy pass. Run the live smoke checks next.')
+    print('Compose routing, task-limit settings and image pins and refresh policy pass. Run the live smoke checks next.')
 
 
 if __name__ == '__main__':

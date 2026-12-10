@@ -6,7 +6,7 @@ from lab import SERVICES
 
 
 def compliant():
-    services = {name: {'image': 'owner/' + name + ':latest', 'pull_policy': 'always',
+    services = {name: {'image': 'owner/' + name + ':5.0.0', 'pull_policy': 'always',
                       'environment': {'TASK_TIMEOUT_SECONDS': '5', 'MAX_CONCURRENT_TASKS': '64',
                                       'GATEWAY_ONLY': 'true', 'GATEWAY_CERT_FILE': '/run/tls/gateway.pem',
                                       'USER_MANAGEMENT_URL': 'https://gateway:8443/services/user-management'}}
@@ -26,14 +26,24 @@ class DeploymentTests(unittest.TestCase):
     def test_detects_direct_calls_compatibility_and_stale_images(self):
         config = compliant()
         service = config['services']['battle']
-        service['image'] = 'owner/battle:2.0.0'
+        service['image'] = 'owner/battle:latest'
         service['ports'] = [{'target': 8080}]
         service['environment']['REGISTRY_URL'] = 'http://package-registry:8080/private-secret'
         service['environment']['GATEWAY_ALLOW_DIRECT'] = 'true'
         failures = '\n'.join(audit(config))
-        for text in ('does not use latest', 'direct REST port', 'bypasses Gateway', 'compatibility'):
+        for text in ('image is not pinned', 'direct REST port', 'bypasses Gateway', 'compatibility'):
             self.assertIn(text, failures)
         self.assertNotIn('private-secret', failures)
+
+    def test_image_must_be_pinned_but_an_env_override_is_allowed(self):
+        config = compliant()
+        config['services']['battle']['image'] = 'registry:5000/me/battle:5.0.4'
+        self.assertEqual(audit(config), [])
+        for image in ('owner/battle', 'owner/battle:latest', 'owner/battle:5.0', 'owner/battle:5.0.3-rc1', 'owner/battle:5.0.3@sha256:abc'):
+            config['services']['battle']['image'] = image
+            self.assertEqual(audit(config), ['battle: image is not pinned to a MAJOR.MINOR.PATCH tag'], image)
+        config['services']['gateway']['image'] = 'owner/gateway:latest'
+        self.assertIn('gateway: image is not pinned to a MAJOR.MINOR.PATCH tag', audit(config))
 
     def test_detects_missing_service_limits_and_upstream(self):
         config = compliant()
