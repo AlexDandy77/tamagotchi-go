@@ -4,7 +4,7 @@ Team 8's project for Distributed Applications Programming (PAD), Autumn 2026.
 
 Tamagotchi Go is a shared backend for virtual-pet apps. Players raise a pet, meet nearby players, fight turn-based battles, join guilds and take down raid monsters together. Pets from different apps live in the same multiplayer world.
 
-**Contents:** [Team](#team) · [Architecture](#architecture) · [Services](ARCHITECTURE.md#responsibilities) · [Communication contract](#communication-contract) · [Endpoint catalog](#endpoint-catalog) · [Contribution workflow](#contribution-workflow)
+**Contents:** [Team](#team) · [Testing this system](#testing-this-system-lab-extra-bug-bounty) · [Architecture](#architecture) · [Services](ARCHITECTURE.md#responsibilities) · [Communication contract](#communication-contract) · [Endpoint catalog](#endpoint-catalog) · [Contribution workflow](#contribution-workflow)
 
 ## Team
 
@@ -16,6 +16,71 @@ Tamagotchi Go is a shared backend for virtual-pet apps. Players raise a pet, mee
 | Nicolae | [xnikug](https://github.com/xnikug) | Guild, Package Registry | TypeScript |
 
 Each service lives in its own private repository, linked under [`services/`](services) as a Git submodule.
+
+## Testing this system (Lab Extra bug bounty)
+
+Found a bug? Open an issue with the **Bug report (Lab Extra)** form of this repository. The owner fixes it in the service repository, publishes a new image and comments the version on your ticket; you retest it and close the ticket.
+
+**Prerequisites:** Docker Desktop (Compose v2), Python 3.10+ and git. The default stack (44 containers) uses about 1.5 GiB of memory once started, so give Docker Desktop at least 4 GB; `--light` (22 containers) uses about 0.9 GiB and runs with 2 to 3 GB (see [Light profile](#light-profile)). Measured idle on an Apple Silicon Mac with Docker Desktop's VM at 3.3 GiB, where the default stack runs.
+
+```sh
+git clone https://github.com/<owner>/<this-repository>.git
+cd <this-repository>
+python3 scripts/lab.py setup
+python3 scripts/lab.py up        # or: python3 scripts/lab.py up --light
+python3 scripts/lab.py down
+```
+
+On Windows, use `py` instead of `python3`. `setup` is required: it generates the passwords, the mTLS certificates and the JWT signing key into `.env` and `.secrets/`, so copying `.env.example` and running `docker compose up` alone does not work. `down` keeps the data; see [Reset](#reset) to start from nothing.
+
+**What runs where** (all on `localhost`):
+
+| What | Address |
+| --- | --- |
+| Gateway, the only API entry point | `http://localhost:8080` (`/services/{service}/...`) |
+| Grafana (dashboards, Loki logs) | `http://localhost:3000` |
+| Prometheus | `http://localhost:9090` |
+| HAProxy stats (PostgreSQL primary) | `http://localhost:7000` |
+| Analytics warehouse (PostgreSQL) | `localhost:5434` |
+| Monster Raid live sockets, one per replica | `8084`, `8085`, `8086` |
+| Guild chat sockets, one per replica | `8087`, `8088`, `8089` |
+
+Grafana, Prometheus and the warehouse are absent with `--light`. Everything else stays inside the Compose network.
+
+**Accounts:** setup seeds Alice (admin, `alice@demo.invalid`) and Bob (`bob@demo.invalid`). Both use the password stored as `SEED_PASSWORD` in `.env`. Set the same value as `seedPassword` in the Postman environment ([Postman collections](#run-locally)). To register a fresh player, call `POST /services/user-management/v1/auth/register` through Gateway with `username`, `email`, a password of at least 12 characters and `packageId` `11111111-1111-4111-8111-111111111111` (the seeded package), plus an `Idempotency-Key` header; the answer carries the session tokens.
+
+**Modes:** the lab runs `APP_ENV=development` (12 h access tokens, localhost CORS), pushes are only logged because `FCM_MODE=mock`, and Telegram alerts are off unless `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are set.
+
+**Versions under test:** the image pins in [`compose.yaml`](compose.yaml), listed in the **Released** column of the [table above](#run-locally). `docker compose images` shows what is running; an `*_IMAGE` override in `.env` changes it. Put these versions in your report.
+
+**Reset:** see [Reset](#reset).
+
+### Logs for a bug report
+
+Attach the logs of the service that misbehaved for the minutes around the failure, and the request ID of the failing call: the `X-Request-ID` response header (header names are case-insensitive). Search the logs for it.
+
+1. **Download through the Message Broker** (admin route, as Alice). Log in, then call the broker through Gateway:
+
+   ```bash
+   TOKEN=$(curl -s -X POST http://localhost:8080/services/user-management/v1/auth/login \
+     -H 'Content-Type: application/json' \
+     -d '{"email":"alice@demo.invalid","password":"<SEED_PASSWORD from .env>"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["accessToken"])')
+   curl -H "Authorization: Bearer $TOKEN" \
+     "http://localhost:8080/services/message-broker/v1/logs?service=battle&since=2026-12-10T10:00:00Z&until=2026-12-10T10:15:00Z&limit=5000" \
+     -o logs.ndjson
+   ```
+
+   Query parameters: `service` is a Compose service name (`battle`, `gateway`, `guild-2`, ...); `instanceId`, `level` (`debug`, `info`, `warning`, `error`) and `contains` (a text such as the request ID, at most 200 characters) narrow it. `since` and `until` are RFC 3339 with a time zone, at most 7 days apart; `until` defaults to now and `since` to one hour before it. A page holds at most `limit` lines (default 5000, maximum 10000) and 3 MiB. If the answer has `X-Logs-Truncated: true`, repeat the call with `since` set to its `X-Logs-Next-Since` header (add `-D headers.txt` to see the headers).
+
+2. **Grafana Explore.** Open `http://localhost:3000`, choose **Explore**, pick the **Loki** data source and run `{service="battle"}`. Narrow it with a text filter, such as `{service="battle"} |= "<request id>"`. The labels are `service` (the Compose service name) and `container`. If Explore is not offered, sign in as `admin` with `GRAFANA_ADMIN_PASSWORD` from `.env`.
+
+3. **Docker Compose.** Straight from the containers, without Loki:
+
+   ```bash
+   docker compose logs --no-color --since 15m battle > battle.log
+   ```
+
+Also attach the failing request and response from Postman (or a screenshot), and the UTC time of the test.
 
 ## How the game works
 
