@@ -24,8 +24,8 @@ Found a bug? Open an issue with the **Bug report (Lab Extra)** form of this repo
 **Prerequisites:** Docker Desktop (Compose v2), Python 3.10+ and git. The default stack (44 containers) uses about 1.5 GiB of memory once started, so give Docker Desktop at least 4 GB; `--light` (22 containers) uses about 0.9 GiB and runs with 2 to 3 GB (see [Light profile](#light-profile)). Measured idle on an Apple Silicon Mac with Docker Desktop's VM at 3.3 GiB, where the default stack runs.
 
 ```sh
-git clone https://github.com/<owner>/<this-repository>.git
-cd <this-repository>
+git clone https://github.com/AlexDandy77/tamagotchi-go.git
+cd tamagotchi-go
 python3 scripts/lab.py setup
 python3 scripts/lab.py up        # or: python3 scripts/lab.py up --light
 python3 scripts/lab.py down

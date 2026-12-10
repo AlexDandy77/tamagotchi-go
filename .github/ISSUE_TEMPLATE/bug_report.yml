@@ -1,0 +1,75 @@
+name: Bug report (Lab Extra)
+description: Report a bug found while testing this system (Lab Extra bug bounty).
+title: "[Bug] "
+labels: [bug, bounty]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Follow the [testing guide](https://github.com/AlexDandy77/tamagotchi-go/blob/main/README.md#testing-this-system-lab-extra-bug-bounty). The owner of the service fixes the bug, publishes a new image and comments the version here; you retest it and close the ticket.
+  - type: textarea
+    id: scenario
+    attributes:
+      label: Scenario
+      description: What did you expect, and what happened instead?
+      placeholder: "Expected: ... Actual: ..."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps
+      description: Numbered steps starting from a clean `lab.py setup` and `lab.py up`, with the requests you sent.
+    validations:
+      required: true
+  - type: dropdown
+    id: service
+    attributes:
+      label: Service
+      description: The service you think owns the bug.
+      options:
+        - Gateway
+        - Service Discovery
+        - Message Broker
+        - User Management
+        - Battle
+        - Map
+        - Monster Raid
+        - Guild
+        - Package Registry
+        - Tamagotchi
+        - Notification
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Image versions
+      description: The pins in `compose.yaml` or the output of `docker compose images`, plus any `*_IMAGE` override in your `.env`.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: time
+    attributes:
+      label: Time tested (UTC)
+      description: Helps to find the request in the logs.
+      placeholder: "2026-12-10T10:05:00Z"
+  - type: textarea
+    id: postman
+    attributes:
+      label: Postman request and response
+      description: Paste the request and response, or drag in a screenshot. Include the `X-Request-ID` response header.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Attach the logs of the service, see [Logs for a bug report](https://github.com/AlexDandy77/tamagotchi-go/blob/main/README.md#logs-for-a-bug-report).
+      render: text
+  - type: textarea
+    id: client-code
+    attributes:
+      label: Client code excerpt (optional)
+      description: The code that sends the request, if you use a client of your own.
+      render: text
