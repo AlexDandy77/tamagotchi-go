@@ -111,12 +111,36 @@ def env_file():
             stream.write('\n# Added by setup for newly introduced services.\n')
             stream.writelines(key + '=' + generate(key, value) + '\n' for key, value in missing)
         print('Added to .env:', ', '.join(key for key, _ in missing))
-    existing = dict(re.findall(r'^([A-Z0-9_]+)=(.*)$', path.read_text(), flags=re.M))
-    image_overrides = [key for key, value in re.findall(r'^([A-Z0-9_]+)=(.*)$', example, flags=re.M)
-                       if key.endswith('_IMAGE') and existing.get(key) != value]
-    if image_overrides:
-        print('Kept existing image selections:', ', '.join(image_overrides),
-              '— review these keys against .env.example before upgrading; setup does not change them.')
+    upgrade_image_lines(path)
+
+def is_pinned(image):
+    """Whether an image reference ends in an explicit MAJOR.MINOR.PATCH tag."""
+    return bool(re.search(r':\d+\.\d+\.\d+$', image or ''))
+
+def pinned_images():
+    """Each team image variable with the released image Compose defaults to (`${KEY:-repository:X.Y.Z}`)."""
+    return dict(re.findall(r'\$\{([A-Z0-9_]+_IMAGE):-([^}]+)\}', (ROOT / 'compose.yaml').read_text()))
+
+def upgrade_image_lines(path):
+    """Comments out `*_IMAGE=<team repository>:latest` lines of an older .env so the pins in compose.yaml
+    apply. Any other image value is an explicit choice and is kept."""
+    pins = pinned_images()
+    commented = []
+    def comment(match):
+        key, value = match[1], match[2]
+        if key in pins and value.strip() == pins[key].rsplit(':', 1)[0] + ':latest':
+            commented.append(key)
+            return '# ' + match[0]
+        return match[0]
+    text = path.read_text()
+    upgraded = re.sub(r'^([A-Z0-9_]+_IMAGE)=(.*)$', comment, text, flags=re.M)
+    if commented:
+        path.write_text(upgraded)
+        print('Commented out in .env, so the images pinned in compose.yaml apply:', ', '.join(commented))
+    kept = [key for key in re.findall(r'^([A-Z0-9_]+_IMAGE)=', upgraded, flags=re.M) if key in pins]
+    if kept:
+        print('Kept existing image selections:', ', '.join(kept),
+              '- they override the pins in compose.yaml; comment them out to test the released versions.')
 
 def expiring_certificates(tls_dir):
     """Names of the certificates (the CA included) that expire within RENEW_DAYS, checked in the tools container."""
@@ -254,7 +278,7 @@ def setup():
     key = directory / 'jwt.pem'
     if not key.exists():
         # The service itself generates its key; no host OpenSSL dependency.
-        image = environment()['USER_MANAGEMENT_IMAGE']
+        image = environment().get('USER_MANAGEMENT_IMAGE') or pinned_images()['USER_MANAGEMENT_IMAGE']
         result = run(['docker', 'run', '--rm', image, 'gen-key'], stdout=subprocess.PIPE)
         write_private(key, result.stdout)
     keyfile = directory / 'mongo-keyfile'
@@ -415,22 +439,11 @@ WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='etl_reader')\\gexec
     print('Missing databases/roles created; existing data and passwords preserved.')
 
 def refresh_images(offline=False):
-    """Use the configured repositories' latest service images on every startup; offline starts from the cache."""
-    values = environment()
-    for service in IMAGES:
-        key = service.upper().replace('-', '_') + '_IMAGE'
-        image = values.get(key)
-        if not image:
-            raise SystemExit(f"Missing {key}; run python3 scripts/lab.py setup first.")
-        # Strip a digest or a tag, preserving an optional registry port.
-        image = image.split('@', 1)[0]
-        prefix, separator, name = image.rpartition('/')
-        repository = name.split(':', 1)[0]
-        os.environ[key] = (prefix + separator if separator else '') + repository + ':latest'
+    """Pulls the team images Compose resolves (the pins, or an .env override) on every startup; offline starts from the cache."""
     if offline:
         print('Offline: no images are pulled; starting from the cached images.', flush=True)
         return
-    print('Checking Docker Hub for latest service images before startup.', flush=True)
+    print('Checking Docker Hub for the pinned service images before startup.', flush=True)
     # A missing/inaccessible tag aborts before migrations or container changes. Only the team's
     # images are refreshed; the others (databases, cache, monitoring) are pulled when missing.
     compose('pull', '--policy', 'always', *IMAGES)
