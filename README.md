@@ -4,7 +4,7 @@ Team 8's project for Distributed Applications Programming (PAD), Autumn 2026.
 
 Tamagotchi Go is a shared backend for virtual-pet apps. Players raise a pet, meet nearby players, fight turn-based battles, join guilds and take down raid monsters together. Pets from different apps live in the same multiplayer world.
 
-**Contents:** [Team](#team) · [Architecture](#architecture) · [Services](ARCHITECTURE.md#responsibilities) · [Communication contract](#communication-contract) · [Endpoint catalog](#endpoint-catalog) · [Contribution workflow](#contribution-workflow)
+**Contents:** [Team](#team) · [Testing this system](#testing-this-system-lab-extra-bug-bounty) · [Architecture](#architecture) · [Services](ARCHITECTURE.md#responsibilities) · [Communication contract](#communication-contract) · [Endpoint catalog](#endpoint-catalog) · [Contribution workflow](#contribution-workflow)
 
 ## Team
 
@@ -16,6 +16,71 @@ Tamagotchi Go is a shared backend for virtual-pet apps. Players raise a pet, mee
 | Nicolae | [xnikug](https://github.com/xnikug) | Guild, Package Registry | TypeScript |
 
 Each service lives in its own private repository, linked under [`services/`](services) as a Git submodule.
+
+## Testing this system (Lab Extra bug bounty)
+
+Found a bug? Open an issue with the **Bug report (Lab Extra)** form of this repository. The owner fixes it in the service repository, publishes a new image and comments the version on your ticket; you retest it and close the ticket.
+
+**Prerequisites:** Docker Desktop (Compose v2), Python 3.10+ and git. The default stack (44 containers) uses about 1.5 GiB of memory once started, so give Docker Desktop at least 4 GB; `--light` (22 containers) uses about 0.9 GiB and runs with 2 to 3 GB (see [Light profile](#light-profile)). Measured idle on an Apple Silicon Mac with Docker Desktop's VM at 3.3 GiB, where the default stack runs.
+
+```sh
+git clone https://github.com/AlexDandy77/tamagotchi-go.git
+cd tamagotchi-go
+python3 scripts/lab.py setup
+python3 scripts/lab.py up        # or: python3 scripts/lab.py up --light
+python3 scripts/lab.py down
+```
+
+On Windows, use `py` instead of `python3`. `setup` is required: it generates the passwords, the mTLS certificates and the JWT signing key into `.env` and `.secrets/`, so copying `.env.example` and running `docker compose up` alone does not work. `down` keeps the data; see [Reset](#reset) to start from nothing.
+
+**What runs where** (all on `localhost`):
+
+| What | Address |
+| --- | --- |
+| Gateway, the only API entry point | `http://localhost:8080` (`/services/{service}/...`) |
+| Grafana (dashboards, Loki logs) | `http://localhost:3000` |
+| Prometheus | `http://localhost:9090` |
+| HAProxy stats (PostgreSQL primary) | `http://localhost:7000` |
+| Analytics warehouse (PostgreSQL) | `localhost:5434` |
+| Monster Raid live sockets, one per replica | `8084`, `8085`, `8086` |
+| Guild chat sockets, one per replica | `8087`, `8088`, `8089` |
+
+Grafana, Prometheus and the warehouse are absent with `--light`. Everything else stays inside the Compose network.
+
+**Accounts:** setup seeds Alice (admin, `alice@demo.invalid`) and Bob (`bob@demo.invalid`). Both use the password stored as `SEED_PASSWORD` in `.env`. Set the same value as `seedPassword` in the Postman environment ([Postman collections](#run-locally)). To register a fresh player, call `POST /services/user-management/v1/auth/register` through Gateway with `username`, `email`, a password of at least 12 characters and `packageId` `11111111-1111-4111-8111-111111111111` (the seeded package), plus an `Idempotency-Key` header; the answer carries the session tokens.
+
+**Modes:** the lab runs `APP_ENV=development` (12 h access tokens, localhost CORS), pushes are only logged because `FCM_MODE=mock`, and Telegram alerts are off unless `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are set.
+
+**Versions under test:** the image pins in [`compose.yaml`](compose.yaml), listed in the **Released** column of the [table above](#run-locally). `docker compose images` shows what is running; an `*_IMAGE` override in `.env` changes it. Put these versions in your report.
+
+**Reset:** see [Reset](#reset).
+
+### Logs for a bug report
+
+Attach the logs of the service that misbehaved for the minutes around the failure, and the request ID of the failing call: the `X-Request-ID` response header (header names are case-insensitive). Search the logs for it.
+
+1. **Download through the Message Broker** (admin route, as Alice). Log in, then call the broker through Gateway:
+
+   ```bash
+   TOKEN=$(curl -s -X POST http://localhost:8080/services/user-management/v1/auth/login \
+     -H 'Content-Type: application/json' \
+     -d '{"email":"alice@demo.invalid","password":"<SEED_PASSWORD from .env>"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["accessToken"])')
+   curl -H "Authorization: Bearer $TOKEN" \
+     "http://localhost:8080/services/message-broker/v1/logs?service=battle&since=2026-12-10T10:00:00Z&until=2026-12-10T10:15:00Z&limit=5000" \
+     -o logs.ndjson
+   ```
+
+   Query parameters: `service` is a Compose service name (`battle`, `gateway`, `guild-2`, ...); `instanceId`, `level` (`debug`, `info`, `warning`, `error`) and `contains` (a text such as the request ID, at most 200 characters) narrow it. `since` and `until` are RFC 3339 with a time zone, at most 7 days apart; `until` defaults to now and `since` to one hour before it. A page holds at most `limit` lines (default 5000, maximum 10000) and 3 MiB. If the answer has `X-Logs-Truncated: true`, repeat the call with `since` set to its `X-Logs-Next-Since` header (add `-D headers.txt` to see the headers).
+
+2. **Grafana Explore.** Open `http://localhost:3000`, choose **Explore**, pick the **Loki** data source and run `{service="battle"}`. Narrow it with a text filter, such as `{service="battle"} |= "<request id>"`. The labels are `service` (the Compose service name) and `container`. If Explore is not offered, sign in as `admin` with `GRAFANA_ADMIN_PASSWORD` from `.env`.
+
+3. **Docker Compose.** Straight from the containers, without Loki:
+
+   ```bash
+   docker compose logs --no-color --since 15m battle > battle.log
+   ```
+
+Also attach the failing request and response from Postman (or a screenshot), and the UTC time of the test.
 
 ## How the game works
 
@@ -29,21 +94,21 @@ Each service lives in its own private repository, linked under [`services/`](ser
 
 ## Run locally
 
-Requires Docker Compose v2 and Python 3. Published images run without access to private submodules.
+Requires Docker Compose v2 and Python 3. Published images run without access to private submodules. [`compose.yaml`](compose.yaml) pins every team image to the version in the **Released** column below (for example `${BATTLE_IMAGE:-alexdandy77/pad-team-8-battle:5.0.3}`), so every clone runs the same versions. To test another build, such as a fix candidate, set its `*_IMAGE` variable in `.env` (the commented lines of `.env.example`); `docker compose images` shows what runs.
 
 | Service | Docker Hub image | Released | REST access |
 | --- | --- | --- | --- |
-| Gateway | `alexdandy77/pad-team-8-gateway:latest` | `5.0.3` | `http://localhost:8080` |
-| Service Discovery | `alexdandy77/pad-team-8-service-discovery:latest` | `5.0.0` | None; instances and Gateway call it over mTLS inside Compose |
-| Message Broker | `arturtugui/pad-team-8-message-broker:latest` | `5.0.3` | Gateway `/services/message-broker` for the admin routes (demo admins only); services call it over gRPC at `message-broker:50051` |
-| User Management | `alexdandy77/pad-team-8-user-management:latest` | `5.0.3` | Gateway `/services/user-management`; three replicas |
-| Battle | `alexdandy77/pad-team-8-battle:latest` | `5.0.3` | Gateway `/services/battle`; three replicas |
-| Map | `ralex225/pad-team-8-map:latest` | `5.0.3` | Gateway `/services/map`; three replicas |
-| Monster Raid | `ralex225/pad-team-8-monster-raid:latest` | `5.0.6` | Gateway `/services/monster-raid`; three replicas with negotiated live sockets on 8084, 8085 and 8086 |
-| Guild | `xnikug/pad-team-8-guild:latest` | `5.0.2` | Gateway `/services/guild`; three replicas with negotiated chat sockets on 8087, 8088 and 8089 |
-| Package Registry | `xnikug/pad-team-8-package-registry:latest` | `5.0.2` | Gateway `/services/package-registry`; three replicas |
-| Tamagotchi | `arturtugui/pad-team-8-tamagotchi:latest` | `5.0.4` | Gateway `/services/tamagotchi`; three replicas |
-| Notification | `arturtugui/pad-team-8-notification:latest` | `5.0.3` | Gateway `/services/notification`; three replicas |
+| Gateway | `alexdandy77/pad-team-8-gateway` | `5.0.3` | `http://localhost:8080` |
+| Service Discovery | `alexdandy77/pad-team-8-service-discovery` | `5.0.0` | None; instances and Gateway call it over mTLS inside Compose |
+| Message Broker | `arturtugui/pad-team-8-message-broker` | `5.0.3` | Gateway `/services/message-broker` for the admin routes (demo admins only); services call it over gRPC at `message-broker:50051` |
+| User Management | `alexdandy77/pad-team-8-user-management` | `5.0.3` | Gateway `/services/user-management`; three replicas |
+| Battle | `alexdandy77/pad-team-8-battle` | `5.0.3` | Gateway `/services/battle`; three replicas |
+| Map | `ralex225/pad-team-8-map` | `5.0.3` | Gateway `/services/map`; three replicas |
+| Monster Raid | `ralex225/pad-team-8-monster-raid` | `5.0.6` | Gateway `/services/monster-raid`; three replicas with negotiated live sockets on 8084, 8085 and 8086 |
+| Guild | `xnikug/pad-team-8-guild` | `5.0.2` | Gateway `/services/guild`; three replicas with negotiated chat sockets on 8087, 8088 and 8089 |
+| Package Registry | `xnikug/pad-team-8-package-registry` | `5.0.2` | Gateway `/services/package-registry`; three replicas |
+| Tamagotchi | `arturtugui/pad-team-8-tamagotchi` | `5.0.4` | Gateway `/services/tamagotchi`; three replicas |
+| Notification | `arturtugui/pad-team-8-notification` | `5.0.3` | Gateway `/services/notification`; three replicas |
 
 The published deployment passes the shared live workflow through Gateway, including registration, package enrollment, starter provisioning, care rewards, notifications, guild membership, raids and a complete Battle settlement. All services use the single destination URL settings below. Notification logs its pushes by default; with `FCM_MODE=live` in `.env` and the Firebase service-account key in `.secrets/fcm/` it sends them through Firebase Cloud Messaging, and `scripts/demo_firebase.py` walks through every notification type arriving in two players' browser windows (setup at the top of that script). Pushes follow packages: a push about a pet goes to the devices registered for that pet's package, and a message to the user (friend request, guild invitation, battle request, encounter, raid start) goes to all of the user's devices. `scripts/demo_firebase.py --two-packages` puts the two players in two new packages, so each window shows its own package; `scripts/demo_packages.py` shows the same with the default `FCM_MODE=mock`, from Notification's push log, without Firebase.
 
@@ -58,7 +123,7 @@ python3 scripts/smoke_discovery.py
 python3 scripts/smoke_live.py
 ```
 
-`setup` generates missing credentials and certificates. `up` pulls the `latest` image of every service repository, Gateway, Service Discovery and the Message Broker before changing containers (the databases, cache and monitoring images are pulled only when they are not cached), checks that no TLS certificate expires within 30 days (it replaces the bundle and recreates the containers that use it), then provisions databases, migrates, seeds and starts the deployment. The Battle and Tamagotchi collections obtain a second starter through enrollment in another configured active package; Tamagotchi uses it to exercise changing the primary pet. Battle also selects an owned primary if capture cleared it, and each player needs at least 10 available global coins earned through raids. Combat changes pet ownership; seeding does not reset it. Failed pulls stop startup; stale cached images are not a fallback, unless you ask for it: `python3 scripts/lab.py up --offline` pulls nothing and starts from the images already cached (for a plane, a flaky network or a Docker Hub rate limit). Direct `docker compose up` also checks image updates. `down` retains all data. If `up` fails because Gateway is unhealthy, it prints which owners Gateway's `/readyz` reports as not ready.
+`setup` generates missing credentials and certificates. On an older `.env` it also comments out every `*_IMAGE=<team repository>:latest` line, so the pins apply, prints what it changed and keeps any other image value. `up` pulls the pinned image (or the `.env` override) of every service repository, Gateway, Service Discovery and the Message Broker before changing containers (the databases, cache and monitoring images are pulled only when they are not cached), checks that no TLS certificate expires within 30 days (it replaces the bundle and recreates the containers that use it), then provisions databases, migrates, seeds and starts the deployment. The Battle and Tamagotchi collections obtain a second starter through enrollment in another configured active package; Tamagotchi uses it to exercise changing the primary pet. Battle also selects an owned primary if capture cleared it, and each player needs at least 10 available global coins earned through raids. Combat changes pet ownership; seeding does not reset it. Failed pulls stop startup; stale cached images are not a fallback, unless you ask for it: `python3 scripts/lab.py up --offline` pulls nothing and starts from the images already cached (for a plane, a flaky network or a Docker Hub rate limit). Direct `docker compose up` also refreshes the pinned images. `down` retains all data. If `up` fails because Gateway is unhealthy, it prints which owners Gateway's `/readyz` reports as not ready.
 
 All client REST URLs are `http://localhost:8080/services/{service}/{original-path}`. Migrated services call `message-broker:50051` over gRPC with their certificates. Unmigrated destinations retain the explicit Gateway path during the transition. Gateway verifies tokens, removes Authorization and sends a signed identity; each destination checks permissions. Only Gateway exposes REST. Guild ports 8087 to 8089 and Monster Raid ports 8084 to 8086, one per replica, are reserved for negotiated direct WebSockets; their implementations must reject direct business REST. Databases remain direct. Registration, heartbeats and Gateway's pool reads go directly to `https://service-discovery:8443`: Gateway reads its routes from Service Discovery, so this control plane cannot pass through it.
 
@@ -85,7 +150,7 @@ Discovery polls `/status` and reports critical load, unhealthy/ejected instances
 
 The manual **Published runtime validation** workflow starts only public images, checks authentication, shared replica state, business workflows, discovery and load recovery. Its optional disruptive mode also removes replicas and restarts Discovery. Run it after the matching service releases publish; it does not need private-source access.
 
-`check_lab2.py` checks Compose routing, task-limit settings and image policy without private source access. Passing it does not prove service implementations work: run the smoke checks against compatible releases. `REGISTRY_ADMIN_USER_IDS` is the single global admin list: User Management turns those accounts into the `admin` role (in `/v1/users/me` and the `roles` claim of their access tokens), and Package Registry and the Message Broker accept it. Local setup fills an empty list with seeded Alice's ID and preserves explicit settings. Each destination has one base URL: `REGISTRY_URL`, `TAMAGOTCHI_URL`, `USER_MANAGEMENT_URL`, `GUILD_URL` or `MONSTER_RAID_URL`. Services append public or internal endpoint paths; authentication keys come from the User Management base plus `/.well-known/jwks.json`. Owners must update their configuration readers to these names; Compose no longer supplies the old aliases. There is no bearer-forwarding or direct REST fallback.
+`check_lab2.py` checks Compose routing, task-limit settings and image policy (every team image pinned to a `MAJOR.MINOR.PATCH` tag; an `.env` override is allowed) without private source access. Passing it does not prove service implementations work: run the smoke checks against compatible releases. `REGISTRY_ADMIN_USER_IDS` is the single global admin list: User Management turns those accounts into the `admin` role (in `/v1/users/me` and the `roles` claim of their access tokens), and Package Registry and the Message Broker accept it. Local setup fills an empty list with seeded Alice's ID and preserves explicit settings. Each destination has one base URL: `REGISTRY_URL`, `TAMAGOTCHI_URL`, `USER_MANAGEMENT_URL`, `GUILD_URL` or `MONSTER_RAID_URL`. Services append public or internal endpoint paths; authentication keys come from the User Management base plus `/.well-known/jwks.json`. Owners must update their configuration readers to these names; Compose no longer supplies the old aliases. There is no bearer-forwarding or direct REST fallback.
 
 ### Frontend quick start
 
@@ -501,7 +566,7 @@ Gateway and Service Discovery require two approvals. User Management, Battle, Gu
 
 - **Rebase and merge** focused PRs to keep a linear history.
 - **Squash and merge** PRs with many commits or fix-up commits; use a Conventional Commit title.
-- Service workflows publish validated merges to `main` as `MAJOR.MINOR.PATCH` and `latest`, and create the matching immutable Git tag. The major version is the lab: `2` for Lab 2 releases, `3` from Lab 3, `4` for broker-ready releases and `5` for Lab 5 releases (every service is on `5.x`). Image tags identify successive releases of this project. There is no separate integration or release branch.
+- Service workflows publish validated merges to `main` as `MAJOR.MINOR.PATCH` and `latest`, and create the matching immutable Git tag. The major version is the lab: `2` for Lab 2 releases, `3` from Lab 3, `4` for broker-ready releases and `5` for Lab 5 releases (every service is on `5.x`). Image tags identify successive releases of this project. There is no separate integration or release branch. Compose pins each service to a released version: after a fix is validated, bump that service's pin in `compose.yaml` and its **Released** column in the table above on `main`, so the two always agree. One PR may batch several bumps.
 
 ### Branch naming
 
@@ -576,6 +641,15 @@ These apply to every service in both languages; reviewers request changes for an
 | Copy-pasted validation, auth or idempotency | Belongs in shared middleware. |
 | Premature abstraction | No generic frameworks or extra layers before a second concrete use exists. |
 | Trusting client-supplied outcomes | The server computes damage, rewards, XP and distances; never accept them from a request. |
+
+### Lab Extra: handling bug reports
+
+Offenders open issues with the **Bug report (Lab Extra)** form ([testing guide](#testing-this-system-lab-extra-bug-bounty)). Labels: `bug`, `bounty`, `needs-repro`, `fix-released`, `validated`, and `service: <name>` for each of the 11 services (`service: gateway`, `service: service-discovery`, `service: message-broker`, `service: user-management`, `service: battle`, `service: map`, `service: monster-raid`, `service: guild`, `service: package-registry`, `service: tamagotchi`, `service: notification`).
+
+1. **Triage within a day.** Add the `service: <name>` label, add `needs-repro` if the bug cannot be reproduced yet, and assign the owner: User Management, Battle, Gateway and Service Discovery to Alexei ([AlexDandy77](https://github.com/AlexDandy77)); Tamagotchi, Notification and Message Broker to Artur ([arturtugui](https://github.com/arturtugui)); Guild and Package Registry to Nicolae ([xnikug](https://github.com/xnikug)); Map and Monster Raid to Alexandru ([AlexandruRudoi](https://github.com/AlexandruRudoi)).
+2. **Fix in the owning repository.** The fix goes through the usual PR in the service repository; its merge publishes the image `X.Y.Z`.
+3. **Release.** Comment the fixed version on the ticket and add `fix-released`. The offender retests with the new image, through an `.env` override or the next pin, and closes the ticket (`validated`).
+4. **Pin.** After validation, bump the service's pin in `compose.yaml` and its **Released** column in the [table](#run-locally) on `main`. One PR may batch several pin bumps.
 
 ### Versioning
 

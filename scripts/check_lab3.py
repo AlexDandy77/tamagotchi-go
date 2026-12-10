@@ -12,7 +12,7 @@ import re
 import subprocess
 import sys
 from check_lab2 import SERVICE_DISCOVERY_URL, service_failures, tickets_enabled
-from lab import SERVICES
+from lab import SERVICES, is_pinned
 
 # Scaled services and the fewest instances each must run.
 SCALED = {'user-management': 2, 'battle': 2, 'guild': 2, 'package-registry': 2, 'map': 2, 'monster-raid': 2, 'tamagotchi': 2, 'notification': 2}
@@ -39,8 +39,8 @@ def audit(config):
         failures.append('service-discovery: missing from Compose')
     else:
         env = discovery.get('environment', {})
-        if not discovery.get('image', '').endswith(':latest'):
-            failures.append('service-discovery: image does not use latest')
+        if not is_pinned(discovery.get('image')):
+            failures.append('service-discovery: image is not pinned to a MAJOR.MINOR.PATCH tag')
         if discovery.get('pull_policy') != 'always':
             failures.append('service-discovery: startup does not refresh its image')
         if not discovery.get('healthcheck'):

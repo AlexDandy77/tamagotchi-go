@@ -15,7 +15,7 @@ def compliant():
         DISCOVERY_MANAGED_SERVICES='user-management,battle,guild,package-registry,map,monster-raid,tamagotchi,notification',
     )
     services['service-discovery'] = {
-        'image': 'owner/service-discovery:latest',
+        'image': 'owner/service-discovery:5.0.0',
         'pull_policy': 'always',
         'healthcheck': {'test': ['CMD', 'python', '-m', 'discovery', 'healthcheck']},
         'environment': {
@@ -83,14 +83,14 @@ class ScalingTests(unittest.TestCase):
     def test_service_discovery_follows_the_image_and_privacy_rules(self):
         config = compliant()
         discovery = config['services']['service-discovery']
-        discovery['image'] = 'owner/service-discovery:3.0.0'
+        discovery['image'] = 'owner/service-discovery:latest'
         discovery['pull_policy'] = 'missing'
         discovery['ports'] = [{'published': '8090', 'target': 8080}]
         del discovery['healthcheck']
         del discovery['environment']['SERVICE_TLS_CA_FILE']
         discovery['environment']['TELEGRAM_BOT_TOKEN'] = '123:never-printed-secret'
         failures = '\n'.join(audit(config))
-        for text in ('does not use latest', 'does not refresh', 'publishes a host port', 'no healthcheck',
+        for text in ('image is not pinned', 'does not refresh', 'publishes a host port', 'no healthcheck',
                      'SERVICE_TLS_CA_FILE', 'must be set together'):
             self.assertIn(text, failures)
         self.assertNotIn('never-printed-secret', failures)
@@ -111,10 +111,10 @@ class ScalingTests(unittest.TestCase):
         replica = config['services']['monster-raid-2']
         replica['environment']['GATEWAY_ONLY'] = 'false'
         replica['environment']['GUILD_URL'] = 'http://guild:8080'
-        replica['image'] = 'owner/monster-raid:2.0.7'
+        replica['image'] = 'owner/monster-raid:latest'
         failures = audit(config)
         for text in ('monster-raid-2: Gateway-only REST is not configured', 'monster-raid-2: GUILD_URL bypasses Gateway',
-                     'monster-raid-2: image does not use latest', 'monster-raid: replicas run different images'):
+                     'monster-raid-2: image is not pinned to a MAJOR.MINOR.PATCH tag', 'monster-raid: replicas run different images'):
             self.assertIn(text, failures)
 
     def test_socket_replicas_need_their_own_registered_port(self):

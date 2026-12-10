@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from lab import is_pinned
 
 ROOT = Path(__file__).resolve().parents[1]
 BROKER = 'message-broker'
@@ -44,8 +45,8 @@ def audit(config, root=ROOT):
     if broker is None:
         return [f'{BROKER}: service missing']
     env = broker.get('environment', {})
-    if not broker.get('image', '').endswith(':latest') or broker.get('pull_policy') != 'always':
-        failures.append(f'{BROKER}: must run the latest published image with pull_policy always')
+    if not is_pinned(broker.get('image')) or broker.get('pull_policy') != 'always':
+        failures.append(f'{BROKER}: must run an image pinned to a MAJOR.MINOR.PATCH tag with pull_policy always')
     if 'build' in broker:
         failures.append(f'{BROKER}: Compose must use the published image, not build it')
     if not named_volume(broker, '/data'):

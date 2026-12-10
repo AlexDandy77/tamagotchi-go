@@ -20,7 +20,7 @@ def compliant():
            'SERVICE_TLS_CA_FILE': '/run/tls/ca.pem', 'GATEWAY_CERT_FILE': '/run/tls/gateway.pem'}
     services = {
         'message-broker': {
-            'image': 'owner/pad-team-8-message-broker:latest', 'pull_policy': 'always',
+            'image': 'owner/pad-team-8-message-broker:5.0.0', 'pull_policy': 'always',
             'healthcheck': {'test': ['CMD', 'python', '-m', 'broker', 'healthcheck']},
             'environment': {**tls, 'SERVICE_DISCOVERY_URL': 'https://service-discovery:8443',
                             'LOKI_URL': 'http://loki:3100'},
@@ -60,13 +60,13 @@ class Lab4AuditTests(unittest.TestCase):
     def test_broker_gaps(self):
         config = compliant()
         broker = config['services']['message-broker']
-        broker.update(image='owner/broker:4.0.0', build='.')
+        broker.update(image='owner/broker:latest', build='.')
         broker['volumes'] = [v for v in broker['volumes'] if v['target'] != '/data']
         broker['environment'].update(SERVICE_DISCOVERY_URL='', LOKI_URL='http://elsewhere:3100',
                                      GATEWAY_CERT_FILE='/not/mounted.pem')
         del broker['healthcheck']
         failures = audit(config, ROOT)
-        for text in ('latest published image', 'not build', 'named volume on /data', 'GATEWAY_CERT_FILE',
+        for text in ('pinned to a MAJOR.MINOR.PATCH tag', 'not build', 'named volume on /data', 'GATEWAY_CERT_FILE',
                      'SERVICE_DISCOVERY_URL', 'LOKI_URL', 'healthcheck'):
             self.assertTrue(any(text in f for f in failures), text)
 

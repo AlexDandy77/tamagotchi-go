@@ -14,27 +14,48 @@ import lab
 
 
 class SetupTests(unittest.TestCase):
-    def test_upgrade_preserves_existing_credentials_and_warns_about_old_images(self):
+    def test_upgrade_preserves_existing_credentials_and_comments_out_latest_images(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / ".env.example").write_text(
-                "SEED_PASSWORD=generated-by-setup\nUSER_MANAGEMENT_IMAGE=users:latest\nGATEWAY_IMAGE=gateway:latest\n"
+            (root / "compose.yaml").write_text(
+                "    image: ${USER_MANAGEMENT_IMAGE:-team/users:1.2.3}\n    image: ${GATEWAY_IMAGE:-team/gateway:2.0.0}\n"
+                "    image: ${BATTLE_IMAGE:-team/battle:3.0.1}\n"
             )
-            original = "SEED_PASSWORD=private-local-test-value\nUSER_MANAGEMENT_IMAGE=users:0.1.0\n"
+            (root / ".env.example").write_text("SEED_PASSWORD=generated-by-setup\n# GATEWAY_IMAGE=team/gateway:2.0.0\n")
+            original = (
+                "SEED_PASSWORD=private-local-test-value\nUSER_MANAGEMENT_IMAGE=team/users:latest\n"
+                "GATEWAY_IMAGE=team/gateway:2.0.0\nBATTLE_IMAGE=other/battle:latest\n"
+            )
             (root / ".env").write_text(original)
             output = io.StringIO()
             with patch.object(lab, "ROOT", root), contextlib.redirect_stdout(output):
                 lab.env_file()
                 after = (root / ".env").read_text()
                 lab.env_file()
-            self.assertTrue(after.startswith(original))
-            self.assertIn("GATEWAY_IMAGE=gateway:latest", after)
-            self.assertEqual((root / ".env").read_text(), after)
-            self.assertIn(
-                "Kept existing image selections: USER_MANAGEMENT_IMAGE",
-                output.getvalue(),
+            self.assertEqual(
+                after,
+                "SEED_PASSWORD=private-local-test-value\n# USER_MANAGEMENT_IMAGE=team/users:latest\n"
+                "GATEWAY_IMAGE=team/gateway:2.0.0\nBATTLE_IMAGE=other/battle:latest\n",
             )
+            self.assertEqual((root / ".env").read_text(), after)
+            self.assertIn("Commented out in .env, so the images pinned in compose.yaml apply: USER_MANAGEMENT_IMAGE", output.getvalue())
+            self.assertIn("Kept existing image selections: GATEWAY_IMAGE, BATTLE_IMAGE", output.getvalue())
             self.assertNotIn("private-local-test-value", output.getvalue())
+
+    def test_new_env_has_no_image_lines_so_the_pins_apply(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "compose.yaml").write_text("    image: ${GATEWAY_IMAGE:-team/gateway:2.0.0}\n")
+            (root / ".env.example").write_text("SEED_PASSWORD=generated-by-setup\n# GATEWAY_IMAGE=team/gateway:2.0.0\n")
+            with patch.object(lab, "ROOT", root), contextlib.redirect_stdout(io.StringIO()):
+                lab.env_file()
+            self.assertNotIn("\nGATEWAY_IMAGE=", "\n" + (root / ".env").read_text())
+
+    def test_compose_pins_every_team_image_to_a_release(self):
+        pins = lab.pinned_images()
+        self.assertEqual(set(pins), {s.upper().replace("-", "_") + "_IMAGE" for s in lab.IMAGES})
+        for image in pins.values():
+            self.assertRegex(image, r":\d+\.\d+\.\d+$")
 
     def test_environment_honors_overrides_with_custom_file(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -57,27 +78,20 @@ class SetupTests(unittest.TestCase):
         self.assertNotIn("service-discovery", lab.SERVICES)
 
 class StartupImagesTests(unittest.TestCase):
-    def test_startup_refreshes_all_service_repositories_and_preserves_credentials(self):
-        values = {s.upper().replace('-', '_') + '_IMAGE': 'registry:5000/team/' + s + ':2.0.0'
-                  for s in lab.IMAGES}
-        values['SEED_PASSWORD'] = 'never-display-this'
+    def test_startup_pulls_the_team_images_compose_resolves(self):
         output = io.StringIO()
-        with patch.object(lab, 'environment', return_value=values), patch.object(lab, 'compose') as compose, patch.dict(os.environ, {}, clear=True), contextlib.redirect_stdout(output):
+        with patch.object(lab, 'compose') as compose, patch.dict(os.environ, {}, clear=True), contextlib.redirect_stdout(output):
             lab.refresh_images()
-            for s in lab.IMAGES:
-                self.assertEqual(os.environ[s.upper().replace('-', '_') + '_IMAGE'], 'registry:5000/team/' + s + ':latest')
-            self.assertNotIn('SEED_PASSWORD', os.environ)
+            # Compose picks the pins or an .env override; startup rewrites nothing.
+            self.assertEqual(os.environ, {})
             # Only the team's images are refreshed; everything else is pulled when missing.
             self.assertEqual([c.args for c in compose.call_args_list],
                              [('pull', '--policy', 'always', *lab.IMAGES), ('pull', '--policy', 'missing')])
-        self.assertNotIn(values['SEED_PASSWORD'], output.getvalue())
 
-    def test_offline_startup_pulls_nothing_and_still_selects_latest(self):
-        values = {s.upper().replace('-', '_') + '_IMAGE': 'team/' + s + ':2.0.0' for s in lab.IMAGES}
-        with patch.object(lab, 'environment', return_value=values), patch.object(lab, 'compose') as compose, \
-                patch.dict(os.environ, {}, clear=True), contextlib.redirect_stdout(io.StringIO()):
+    def test_offline_startup_pulls_nothing(self):
+        with patch.object(lab, 'compose') as compose, patch.dict(os.environ, {}, clear=True), contextlib.redirect_stdout(io.StringIO()):
             lab.refresh_images(offline=True)
-            self.assertEqual(os.environ['GATEWAY_IMAGE'], 'team/gateway:latest')
+            self.assertEqual(os.environ, {})
         compose.assert_not_called()
 
     def test_startup_completes_without_deleted_demo_helper(self):
@@ -245,6 +259,7 @@ class AppEnvTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / '.env.example').write_text(example)
+            (root / 'compose.yaml').write_text((Path(lab.__file__).resolve().parents[1] / 'compose.yaml').read_text())
             for original, expected in (('SEED_PASSWORD=x\n', 'APP_ENV=development\n'), ('APP_ENV=production\n', None)):
                 (root / '.env').write_text(original)
                 with patch.object(lab, 'ROOT', root), contextlib.redirect_stdout(io.StringIO()):

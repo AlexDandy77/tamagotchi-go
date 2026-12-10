@@ -178,7 +178,7 @@ services:
   cache-3:
     <<: *valkey
   gateway:
-    image: ${GATEWAY_IMAGE:?Set a released Gateway image or build the local validation image}
+    image: ${GATEWAY_IMAGE:-alexdandy77/pad-team-8-gateway:5.0.3}
     pull_policy: always
     environment:
       # All REST destinations must implement the shared Gateway identity contract.
@@ -219,7 +219,7 @@ services:
       retries: 30
     restart: unless-stopped
   service-discovery:
-    image: ${SERVICE_DISCOVERY_IMAGE:?Set a published Service Discovery image}
+    image: ${SERVICE_DISCOVERY_IMAGE:-alexdandy77/pad-team-8-service-discovery:5.0.0}
     pull_policy: always
     environment:
       SERVICE_TLS_CERT_FILE: /run/tls/service-discovery.pem
@@ -248,7 +248,7 @@ services:
       retries: 30
     restart: unless-stopped
   message-broker:
-    image: ${MESSAGE_BROKER_IMAGE:?Set a published Message Broker image}
+    image: ${MESSAGE_BROKER_IMAGE:-arturtugui/pad-team-8-message-broker:5.0.3}
     pull_policy: always
     environment:
       SERVICE_TLS_CERT_FILE: /run/tls/message-broker.pem
@@ -279,7 +279,7 @@ services:
       retries: 30
     restart: unless-stopped
   user-management:
-    image: ${USER_MANAGEMENT_IMAGE:?Set a published User Management image tag}
+    image: ${USER_MANAGEMENT_IMAGE:-alexdandy77/pad-team-8-user-management:5.0.3}
     pull_policy: always
     environment:
       DATABASE_URL: postgres://users:${USERS_DB_PASSWORD:?Run setup}@postgres:5432/users?sslmode=disable
@@ -326,7 +326,7 @@ services:
       retries: 20
     restart: unless-stopped
   battle:
-    image: ${BATTLE_IMAGE:?Set a published Battle image tag}
+    image: ${BATTLE_IMAGE:-alexdandy77/pad-team-8-battle:5.0.3}
     pull_policy: always
     environment:
       DATABASE_URL: postgres://battles:${BATTLES_DB_PASSWORD:?Run setup}@postgres:5432/battles?sslmode=disable
@@ -370,7 +370,7 @@ services:
   # messages reach members on other replicas through PostgreSQL notifications, and one leader
   # at a time publishes the outbox.
   guild: &guild
-    image: ${GUILD_IMAGE:?Set a published Guild image tag}
+    image: ${GUILD_IMAGE:-xnikug/pad-team-8-guild:5.0.2}
     pull_policy: always
     environment: &guild-env
       DATABASE_URL: postgres://guilds:${GUILDS_DB_PASSWORD:?Run setup}@postgres:5432/guilds?sslmode=disable
@@ -431,7 +431,7 @@ services:
       PUBLIC_SOCKET_URL: ws://localhost:8089
     ports: [127.0.0.1:8089:8080]
   package-registry:
-    image: ${PACKAGE_REGISTRY_IMAGE:?Set a published Package Registry image tag}
+    image: ${PACKAGE_REGISTRY_IMAGE:-xnikug/pad-team-8-package-registry:5.0.2}
     pull_policy: always
     environment:
       MONGODB_URL: mongodb://registry:${REGISTRY_DB_PASSWORD:?Run setup}@mongo:27017,mongo-2:27017,mongo-3:27017/registry?replicaSet=rs0&authSource=registry&w=majority
@@ -479,7 +479,7 @@ services:
       retries: 20
     restart: unless-stopped
   map:
-    image: ${MAP_IMAGE:?Set a published Map image tag}
+    image: ${MAP_IMAGE:-ralex225/pad-team-8-map:5.0.3}
     pull_policy: always
     environment:
       DATABASE_URL: postgres://locations:${LOCATIONS_DB_PASSWORD:?Run setup}@postgres:5432/locations?sslmode=disable
@@ -532,7 +532,7 @@ services:
   # port and registers that origin, so the Gateway's raid negotiation spreads players
   # across replicas; the raid timers, settlement and relay run on one leader at a time.
   monster-raid: &monster-raid
-    image: ${MONSTER_RAID_IMAGE:?Set a published Monster Raid image tag}
+    image: ${MONSTER_RAID_IMAGE:-ralex225/pad-team-8-monster-raid:5.0.6}
     pull_policy: always
     environment: &monster-raid-env
       DATABASE_URL: postgres://raids:${RAIDS_DB_PASSWORD:?Run setup}@postgres:5432/raids?sslmode=disable
@@ -605,7 +605,7 @@ services:
       PUBLIC_SOCKET_URL: ws://localhost:8086
     ports: [127.0.0.1:8086:8080]
   tamagotchi:
-    image: ${TAMAGOTCHI_IMAGE:?Set a published Tamagotchi image tag}
+    image: ${TAMAGOTCHI_IMAGE:-arturtugui/pad-team-8-tamagotchi:5.0.4}
     pull_policy: always
     environment:
       DATABASE_URL: postgres://tamagotchi:${TAMAGOTCHI_DB_PASSWORD:?Run setup}@postgres:5432/tamagotchi?sslmode=disable
@@ -646,7 +646,7 @@ services:
       message-broker: {condition: service_healthy}
     restart: unless-stopped
   notification:
-    image: ${NOTIFICATION_IMAGE:?Set a published Notification image tag}
+    image: ${NOTIFICATION_IMAGE:-arturtugui/pad-team-8-notification:5.0.3}
     pull_policy: always
     environment:
       DATABASE_URL: postgres://notification:${NOTIFICATION_DB_PASSWORD:?Run setup}@postgres:5432/notification?sslmode=disable
